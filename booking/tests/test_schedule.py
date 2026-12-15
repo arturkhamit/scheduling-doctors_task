@@ -158,3 +158,18 @@ class WorkingHoursModelTests(TestCase):
 
         with self.assertRaises(IntegrityError):
             self.shift(time(9), time(17), time(18), time(19)).save()
+
+
+class WorkingHoursDatabaseTests(TestCase):
+    def test_database_rejects_half_filled_break(self):
+        from django.db import IntegrityError
+
+        doctor = User.objects.create_user("doc@x.com", PASSWORD, role=User.Role.DOCTOR)
+        with self.assertRaises(IntegrityError):
+            WorkingHours.objects.create(doctor=doctor, weekday=0, start=time(9), end=time(17), break_start=time(12))
+
+    def test_clean_with_missing_start_reports_error_not_crash(self):
+        doctor = User.objects.create_user("doc@x.com", PASSWORD, role=User.Role.DOCTOR)
+        wh = WorkingHours(doctor=doctor, weekday=0, start=None, end=time(17), break_start=time(12), break_end=time(13))
+        with self.assertRaises(ValidationError):
+            wh.full_clean()

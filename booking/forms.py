@@ -67,7 +67,8 @@ HALF_HOURS = [f"{h:02d}:{m:02d}" for h in range(24) for m in (0, 30)]
 TIME_CHOICES = [(t, t) for t in HALF_HOURS]
 
 
-OPTIONAL_TIME_CHOICES = [("", "—")] + TIME_CHOICES
+BREAK_CHOICES = [("", "No break")] + TIME_CHOICES
+SECOND_SHIFT_CHOICES = [("", "No second shift")] + TIME_CHOICES
 SHIFT_FIELDS = ("start", "end", "break_start", "break_end")
 
 
@@ -77,12 +78,12 @@ class WorkingDayForm(forms.Form):
     works = forms.BooleanField(required=False)
     start = forms.ChoiceField(choices=TIME_CHOICES, initial="09:00", required=False)
     end = forms.ChoiceField(choices=TIME_CHOICES, initial="17:00", required=False)
-    break_start = forms.ChoiceField(choices=OPTIONAL_TIME_CHOICES, required=False)
-    break_end = forms.ChoiceField(choices=OPTIONAL_TIME_CHOICES, required=False)
-    shift2_start = forms.ChoiceField(choices=OPTIONAL_TIME_CHOICES, required=False)
-    shift2_end = forms.ChoiceField(choices=OPTIONAL_TIME_CHOICES, required=False)
-    shift2_break_start = forms.ChoiceField(choices=OPTIONAL_TIME_CHOICES, required=False)
-    shift2_break_end = forms.ChoiceField(choices=OPTIONAL_TIME_CHOICES, required=False)
+    break_start = forms.ChoiceField(choices=BREAK_CHOICES, required=False)
+    break_end = forms.ChoiceField(choices=BREAK_CHOICES, required=False)
+    shift2_start = forms.ChoiceField(choices=SECOND_SHIFT_CHOICES, required=False)
+    shift2_end = forms.ChoiceField(choices=SECOND_SHIFT_CHOICES, required=False)
+    shift2_break_start = forms.ChoiceField(choices=BREAK_CHOICES, required=False)
+    shift2_break_end = forms.ChoiceField(choices=BREAK_CHOICES, required=False)
 
     def __init__(self, *args, weekday, shifts=(), **kwargs):
         initial = None
@@ -96,8 +97,8 @@ class WorkingDayForm(forms.Form):
         self.weekday = weekday
         self.label = WorkingHours.Weekday(weekday).label
         if self.is_bound and self.errors:
-            for field in self.fields.values():
-                field.widget.attrs.update({"aria-invalid": "true", "aria-describedby": f"{self.prefix}-errors"})
+            for name in SHIFT_FIELDS + tuple("shift2_" + n for n in SHIFT_FIELDS):
+                self.fields[name].widget.attrs.update({"aria-invalid": "true", "aria-describedby": f"{self.prefix}-errors"})
 
     @staticmethod
     def _check_shift(name, start, end, break_start, break_end):

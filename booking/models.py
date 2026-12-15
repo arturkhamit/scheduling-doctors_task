@@ -100,6 +100,8 @@ class WorkingHours(models.Model):
             models.CheckConstraint(
                 condition=models.Q(break_start__isnull=True, break_end__isnull=True)
                 | models.Q(
+                    break_start__isnull=False,
+                    break_end__isnull=False,
                     break_start__gt=models.F("start"),
                     break_end__gt=models.F("break_start"),
                     break_end__lt=models.F("end"),
@@ -118,12 +120,16 @@ class WorkingHours(models.Model):
             raise ValidationError("End time must be after start time.")
         if (self.break_start is None) != (self.break_end is None):
             raise ValidationError("A break needs both a start and an end.")
-        if self.break_start and not (self.start < self.break_start < self.break_end < self.end):
+        if (
+            self.start and self.end and self.break_start and self.break_end
+            and not (self.start < self.break_start < self.break_end < self.end)
+        ):
             raise ValidationError("A break must lie strictly inside its shift.")
         if self.doctor_id and self.start and self.end:
             siblings = WorkingHours.objects.filter(doctor_id=self.doctor_id, weekday=self.weekday).exclude(pk=self.pk)
             if siblings.filter(start__lt=self.end, end__gt=self.start).exists():
                 raise ValidationError("Shifts on the same day must not overlap.")
+            # the cap and the overlap rule are enforced here and in the form, not by the database
             if siblings.count() >= self.MAX_SHIFTS_PER_DAY:
                 raise ValidationError(f"At most {self.MAX_SHIFTS_PER_DAY} shifts per day.")
 

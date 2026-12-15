@@ -3,28 +3,34 @@
 {% block content %}
 <h1>My schedule</h1>
 <p>Your working hours repeat every week. Times are in your timezone, {{ user.timezone }} (<a href="{% url 'profile' %}">change</a>).</p>
-<p>Each working day has a first shift and an optional second shift. Each shift can have a break, for example for lunch; leave the break at "—" if there is none. Times apply only to days marked as working.</p>
-{% if has_errors %}<p role="alert">Some days have errors. Nothing was saved; fix them below.</p>{% endif %}
+<p>Use a <strong>break</strong> for a short pause inside a shift, such as lunch. Use a <strong>second shift</strong> for a long gap,
+  for example 09:00–13:00 and 16:00–19:00. Times apply only to days marked as working.</p>
+{% if has_errors %}
+<div role="alert">
+  <p>Nothing was saved. Fix these days:</p>
+  <ul>{% for f in forms %}{% if f.errors %}<li><a href="#{{ f.prefix }}">{{ f.label }}</a></li>{% endif %}{% endfor %}</ul>
+</div>
+{% endif %}
 <form method="post">
   {% csrf_token %}
   {% for f in forms %}
-  <fieldset>
+  <fieldset id="{{ f.prefix }}">
     <legend>{{ f.label }}</legend>
-    {% if f.errors %}<div id="{{ f.prefix }}-errors">{{ f.non_field_errors }}{% for field in f %}{{ field.errors }}{% endfor %}</div>{% endif %}
+    {% if f.errors %}<div id="{{ f.prefix }}-errors"><strong>{{ f.label }}:</strong>{{ f.non_field_errors }}{% for field in f %}{{ field.errors }}{% endfor %}</div>{% endif %}
     <label>{{ f.works }} Working <span class="visually-hidden">on {{ f.label }}</span></label>
     <fieldset>
       <legend>First shift</legend>
-      <label for="{{ f.start.id_for_label }}">From</label> {{ f.start }}
-      <label for="{{ f.end.id_for_label }}">To</label> {{ f.end }}
-      <label for="{{ f.break_start.id_for_label }}">Break from</label> {{ f.break_start }}
-      <label for="{{ f.break_end.id_for_label }}">Break to</label> {{ f.break_end }}
+      <label for="{{ f.start.id_for_label }}">From <span class="visually-hidden">({{ f.label }}, first shift)</span></label> {{ f.start }}
+      <label for="{{ f.end.id_for_label }}">To <span class="visually-hidden">({{ f.label }}, first shift)</span></label> {{ f.end }}
+      <label for="{{ f.break_start.id_for_label }}">Break from <span class="visually-hidden">({{ f.label }}, first shift)</span></label> {{ f.break_start }}
+      <label for="{{ f.break_end.id_for_label }}">Break to <span class="visually-hidden">({{ f.label }}, first shift)</span></label> {{ f.break_end }}
     </fieldset>
     <fieldset>
       <legend>Second shift (optional)</legend>
-      <label for="{{ f.shift2_start.id_for_label }}">From</label> {{ f.shift2_start }}
-      <label for="{{ f.shift2_end.id_for_label }}">To</label> {{ f.shift2_end }}
-      <label for="{{ f.shift2_break_start.id_for_label }}">Break from</label> {{ f.shift2_break_start }}
-      <label for="{{ f.shift2_break_end.id_for_label }}">Break to</label> {{ f.shift2_break_end }}
+      <label for="{{ f.shift2_start.id_for_label }}">From <span class="visually-hidden">({{ f.label }}, second shift)</span></label> {{ f.shift2_start }}
+      <label for="{{ f.shift2_end.id_for_label }}">To <span class="visually-hidden">({{ f.label }}, second shift)</span></label> {{ f.shift2_end }}
+      <label for="{{ f.shift2_break_start.id_for_label }}">Break from <span class="visually-hidden">({{ f.label }}, second shift)</span></label> {{ f.shift2_break_start }}
+      <label for="{{ f.shift2_break_end.id_for_label }}">Break to <span class="visually-hidden">({{ f.label }}, second shift)</span></label> {{ f.shift2_break_end }}
     </fieldset>
   </fieldset>
   {% endfor %}
