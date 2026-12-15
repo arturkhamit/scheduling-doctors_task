@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Sign up{% endblock %}
+{% block content %}
+<h1>Sign up</h1>
+<form method="post">
+  {% csrf_token %}
+  {{ form.as_div }}
+  <button type="submit">Create account</button>
+</form>
+<p>Already have an account? <a href="{% url 'login' %}">Log in</a>.</p>
+{% if not form.is_bound %}
+<script>
+  // Preselect the browser's timezone; the user can still change it.
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const select = document.getElementById("id_timezone");
+  if (tz && [...select.options].some(o => o.value === tz)) select.value = tz;
+</script>
+{% endif %}
+{% endblock %}

@@ -6,7 +6,22 @@
   <title>{% block title %}Doctor booking{% endblock %}</title>
 </head>
 <body>
+  <header>
+    <nav>
+      <a href="{% url 'home' %}">Doctor booking</a>
+      {% if user.is_authenticated %}
+        <a href="{% url 'profile' %}">{{ user }} ({{ user.get_role_display }}, {{ user.timezone }})</a>
+        <form method="post" action="{% url 'logout' %}" style="display:inline">
+          {% csrf_token %}<button type="submit">Log out</button>
+        </form>
+      {% else %}
+        <a href="{% url 'login' %}">Log in</a>
+        <a href="{% url 'signup' %}">Sign up</a>
+      {% endif %}
+    </nav>
+  </header>
   <main>
+    {% for message in messages %}<p role="status">{{ message }}</p>{% endfor %}
     {% block content %}{% endblock %}
   </main>
 </body>

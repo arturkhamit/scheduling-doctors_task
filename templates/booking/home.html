@@ -1,5 +1,10 @@
 {% extends "base.html" %}
 {% block content %}
 <h1>Doctor booking</h1>
-<p>Book a 30-minute appointment with a doctor online.</p>
+{% if user.is_authenticated %}
+  <p>Signed in as {{ user }} ({{ user.get_role_display }}).</p>
+{% else %}
+  <p>Book a 30-minute appointment with a doctor online.</p>
+  <p><a href="{% url 'signup' %}">Create an account</a> or <a href="{% url 'login' %}">log in</a>.</p>
+{% endif %}
 {% endblock %}
