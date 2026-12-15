@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}My schedule{% endblock %}
+{% block content %}
+<h1>My schedule</h1>
+<p>Your working hours repeat every week. Times are in your timezone: {{ user.timezone }}.</p>
+<form method="post">
+  {% csrf_token %}
+  {% for f in forms %}
+  <fieldset>
+    <legend>{{ f.label }}</legend>
+    {{ f.non_field_errors }}
+    <label>{{ f.works }} Working</label>
+    <label for="{{ f.start.id_for_label }}">From</label> {{ f.start }}
+    <label for="{{ f.end.id_for_label }}">To</label> {{ f.end }}
+  </fieldset>
+  {% endfor %}
+  <button type="submit">Save schedule</button>
+</form>
+{% endblock %}

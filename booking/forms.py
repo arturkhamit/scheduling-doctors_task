@@ -4,7 +4,7 @@ from django import forms
 from django.conf import settings
 from django.contrib.auth.forms import AuthenticationForm, BaseUserCreationForm
 
-from .models import TIMEZONES, User
+from .models import TIMEZONES, User, WorkingHours
 
 TIMEZONE_CHOICES = [(tz, tz) for tz in sorted(TIMEZONES)]
 
@@ -59,3 +59,26 @@ class ProfileForm(forms.ModelForm):
     class Meta:
         model = User
         fields = ("first_name", "last_name", "timezone")
+
+
+# Slots start on :00 and :30, so working hours are picked from the same half-hour grid.
+HALF_HOURS = [f"{h:02d}:{m:02d}" for h in range(24) for m in (0, 30)]
+TIME_CHOICES = [(t, t) for t in HALF_HOURS]
+
+
+class WorkingDayForm(forms.Form):
+    works = forms.BooleanField(required=False)
+    start = forms.ChoiceField(choices=TIME_CHOICES, initial="09:00")
+    end = forms.ChoiceField(choices=TIME_CHOICES, initial="17:00")
+
+    def __init__(self, *args, weekday, **kwargs):
+        super().__init__(*args, prefix=f"day{weekday}", **kwargs)
+        self.weekday = weekday
+        self.label = WorkingHours.Weekday(weekday).label
+
+    def clean(self):
+        cleaned = super().clean()
+        # "HH:MM" strings compare correctly as text
+        if cleaned.get("works") and cleaned.get("start", "") >= cleaned.get("end", ""):
+            raise forms.ValidationError("End time must be after start time.")
+        return cleaned

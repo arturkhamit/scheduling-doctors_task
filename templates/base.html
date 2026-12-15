@@ -10,6 +10,7 @@
     <nav>
       <a href="{% url 'home' %}">Doctor booking</a>
       {% if user.is_authenticated %}
+        {% if user.is_doctor %}<a href="{% url 'schedule' %}">My schedule</a>{% endif %}
         <a href="{% url 'profile' %}">{{ user }} ({{ user.get_role_display }}, {{ user.timezone }})</a>
         <form method="post" action="{% url 'logout' %}" style="display:inline">
           {% csrf_token %}<button type="submit">Log out</button>

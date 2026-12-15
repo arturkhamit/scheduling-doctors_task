@@ -1,7 +1,7 @@
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin
 
-from .models import User
+from .models import User, WorkingHours
 
 
 @admin.register(User)
@@ -19,3 +19,9 @@ class BookingUserAdmin(UserAdmin):
     add_fieldsets = (
         (None, {"classes": ("wide",), "fields": ("email", "first_name", "last_name", "role", "timezone", "password1", "password2")}),
     )
+
+
+@admin.register(WorkingHours)
+class WorkingHoursAdmin(admin.ModelAdmin):
+    list_display = ("doctor", "weekday", "start", "end")
+    list_filter = ("weekday",)
