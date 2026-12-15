@@ -1,10 +1,11 @@
-from zoneinfo import available_timezones
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 
 from django.contrib.auth.models import AbstractUser, BaseUserManager
 from django.core.exceptions import ValidationError
 from django.db import models
 
-TIMEZONES = frozenset(available_timezones())
+# 'Factory' and 'localtime' are not real places; 'localtime' even depends on the server.
+TIMEZONES = frozenset(available_timezones() - {"Factory", "localtime"})
 
 
 def validate_timezone(value):
@@ -48,6 +49,14 @@ class User(AbstractUser):
         super().save(*args, **kwargs)
 
     @property
+    def tzinfo(self):
+        """The user's timezone; UTC if the stored value is somehow invalid."""
+        try:
+            return ZoneInfo(self.timezone)
+        except (ZoneInfoNotFoundError, ValueError):
+            return ZoneInfo("UTC")
+
+    @property
     def is_doctor(self):
         return self.role == self.Role.DOCTOR
 
@@ -78,6 +87,15 @@ class WorkingHours(models.Model):
             models.UniqueConstraint(fields=["doctor", "weekday"], name="one_block_per_doctor_day"),
             models.CheckConstraint(condition=models.Q(start__lt=models.F("end")), name="start_before_end"),
         ]
+
+    def clean(self):
+        for t in (self.start, self.end):
+            if t and (t.minute not in (0, 30) or t.second or t.microsecond):
+                raise ValidationError("Working hours must start and end on :00 or :30.")
+        if self.doctor_id and not self.doctor.is_doctor:
+            raise ValidationError("Working hours can only belong to a doctor.")
+        if self.start and self.end and self.start >= self.end:
+            raise ValidationError("End time must be after start time.")
 
     def __str__(self):
         return f"{self.doctor} {self.get_weekday_display()} {self.start:%H:%M}-{self.end:%H:%M}"

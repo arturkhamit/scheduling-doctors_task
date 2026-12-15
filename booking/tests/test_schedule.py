@@ -72,3 +72,28 @@ class ScheduleTests(TestCase):
     def test_anonymous_is_sent_to_login(self):
         self.client.logout()
         self.assertRedirects(self.client.get(self.url), f"{reverse('login')}?next={self.url}")
+
+
+class WorkingHoursModelTests(TestCase):
+    def test_model_rejects_off_grid_times_and_non_doctors(self):
+        from django.core.exceptions import ValidationError
+
+        doctor = User.objects.create_user("doc@x.com", PASSWORD, role=User.Role.DOCTOR)
+        patient = User.objects.create_user("pat@x.com", PASSWORD)
+        for wh in (
+            WorkingHours(doctor=doctor, weekday=0, start=time(9, 15), end=time(17)),
+            WorkingHours(doctor=patient, weekday=0, start=time(9), end=time(17)),
+            WorkingHours(doctor=doctor, weekday=0, start=time(17), end=time(9)),
+        ):
+            with self.assertRaises(ValidationError):
+                wh.full_clean()
+
+
+class NonWorkingDayTests(TestCase):
+    def test_day_off_without_times_is_accepted(self):
+        doctor = User.objects.create_user("doc@x.com", PASSWORD, role=User.Role.DOCTOR)
+        self.client.force_login(doctor)
+        data = week(d0=("09:00", "17:00"))
+        del data["day1-start"], data["day1-end"]
+        self.assertRedirects(self.client.post(reverse("schedule"), data), reverse("schedule"))
+        self.assertEqual(doctor.working_hours.count(), 1)

@@ -65,6 +65,10 @@ def schedule(request):
                     )
                 else:
                     WorkingHours.objects.filter(doctor=request.user, weekday=f.weekday).delete()
-        messages.success(request, "Schedule saved.")
+        if request.user.working_hours.exists():
+            messages.success(request, "Schedule saved.")
+        else:
+            messages.warning(request, "Schedule saved. You have no working days, so patients cannot book you.")
         return redirect("schedule")
-    return render(request, "booking/schedule.html", {"forms": forms})
+    has_errors = request.method == "POST"  # reaching here after a POST means some day was invalid
+    return render(request, "booking/schedule.html", {"forms": forms, "has_errors": has_errors})

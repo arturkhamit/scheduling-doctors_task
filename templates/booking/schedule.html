@@ -2,14 +2,18 @@
 {% block title %}My schedule{% endblock %}
 {% block content %}
 <h1>My schedule</h1>
-<p>Your working hours repeat every week. Times are in your timezone: {{ user.timezone }}.</p>
+<p>Your working hours repeat every week. Times are in your timezone, {{ user.timezone }} (<a href="{% url 'profile' %}">change</a>).
+  From and To apply only to days marked as working.</p>
+{% if has_errors %}<p role="alert">Some days have errors. Nothing was saved; fix them below.</p>{% endif %}
 <form method="post">
   {% csrf_token %}
   {% for f in forms %}
   <fieldset>
     <legend>{{ f.label }}</legend>
-    {{ f.non_field_errors }}
-    <label>{{ f.works }} Working</label>
+    {% if f.errors %}
+      <div id="{{ f.prefix }}-errors">{{ f.non_field_errors }}{{ f.start.errors }}{{ f.end.errors }}{{ f.works.errors }}</div>
+    {% endif %}
+    <label>{{ f.works }} Working <span class="visually-hidden">on {{ f.label }}</span></label>
     <label for="{{ f.start.id_for_label }}">From</label> {{ f.start }}
     <label for="{{ f.end.id_for_label }}">To</label> {{ f.end }}
   </fieldset>
