@@ -11,9 +11,11 @@
 {% if not form.is_bound %}
 <script>
   // Preselect the browser's timezone; the user can still change it.
-  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const select = document.getElementById("id_timezone");
-  if (tz && [...select.options].some(o => o.value === tz)) select.value = tz;
+  (() => {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const select = document.getElementById("id_timezone");
+    if (select && tz && [...select.options].some(o => o.value === tz)) select.value = tz;
+  })();
 </script>
 {% endif %}
 {% endblock %}

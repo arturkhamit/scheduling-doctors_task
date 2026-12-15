@@ -21,7 +21,7 @@
     </nav>
   </header>
   <main>
-    {% for message in messages %}<p role="status">{{ message }}</p>{% endfor %}
+    {% for message in messages %}<p role="{% if message.level_tag == 'error' %}alert{% else %}status{% endif %}">{{ message }}</p>{% endfor %}
     {% block content %}{% endblock %}
   </main>
 </body>

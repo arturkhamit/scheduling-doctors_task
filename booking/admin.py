@@ -6,6 +6,16 @@ from .models import User
 
 @admin.register(User)
 class BookingUserAdmin(UserAdmin):
-    fieldsets = UserAdmin.fieldsets + (("Booking", {"fields": ("role", "timezone")}),)
-    list_display = ("username", "first_name", "last_name", "role", "timezone")
+    ordering = ("email",)
+    search_fields = ("email", "first_name", "last_name")
+    list_display = ("email", "first_name", "last_name", "role", "timezone")
     list_filter = ("role",) + UserAdmin.list_filter
+    fieldsets = (
+        (None, {"fields": ("email", "password")}),
+        ("Personal info", {"fields": ("first_name", "last_name", "role", "timezone")}),
+        ("Permissions", {"fields": ("is_active", "is_staff", "is_superuser", "groups", "user_permissions")}),
+        ("Important dates", {"fields": ("last_login", "date_joined")}),
+    )
+    add_fieldsets = (
+        (None, {"classes": ("wide",), "fields": ("email", "first_name", "last_name", "role", "timezone", "password1", "password2")}),
+    )

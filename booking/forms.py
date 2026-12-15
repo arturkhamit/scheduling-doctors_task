@@ -1,34 +1,40 @@
 import hmac
-from zoneinfo import available_timezones
 
 from django import forms
 from django.conf import settings
-from django.contrib.auth.forms import AuthenticationForm, BaseUserCreationForm, UsernameField
+from django.contrib.auth.forms import AuthenticationForm, BaseUserCreationForm
 
-from .models import User
+from .models import TIMEZONES, User
 
-TIMEZONE_CHOICES = [(tz, tz) for tz in sorted(available_timezones())]
+TIMEZONE_CHOICES = [(tz, tz) for tz in sorted(TIMEZONES)]
 
 
 class SignUpForm(BaseUserCreationForm):
-    email = forms.EmailField()
-    first_name = forms.CharField(max_length=150)
-    last_name = forms.CharField(max_length=150)
     role = forms.ChoiceField(choices=User.Role.choices, widget=forms.RadioSelect, initial=User.Role.PATIENT)
     timezone = forms.ChoiceField(choices=TIMEZONE_CHOICES, initial="UTC")
     invite_code = forms.CharField(
         required=False,
-        widget=forms.PasswordInput,
+        widget=forms.PasswordInput(attrs={"autocomplete": "off"}),
         help_text="Only for doctors: the invite code you got from the clinic.",
     )
 
     class Meta:
         model = User
         fields = ("email", "first_name", "last_name", "role", "timezone")
+        widgets = {
+            "email": forms.EmailInput(attrs={"autocomplete": "email", "autofocus": True}),
+            "first_name": forms.TextInput(attrs={"autocomplete": "given-name"}),
+            "last_name": forms.TextInput(attrs={"autocomplete": "family-name"}),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["first_name"].required = True
+        self.fields["last_name"].required = True
 
     def clean_email(self):
         email = self.cleaned_data["email"].lower()
-        if User.objects.filter(username__iexact=email).exists():
+        if User.objects.filter(email=email).exists():
             raise forms.ValidationError("An account with this email already exists.")
         return email
 
@@ -41,17 +47,8 @@ class SignUpForm(BaseUserCreationForm):
                 self.add_error("invite_code", "A valid invite code is required to sign up as a doctor.")
         return cleaned
 
-    def save(self, commit=True):
-        user = super().save(commit=False)
-        user.username = user.email
-        if commit:
-            user.save()
-        return user
-
 
 class EmailLoginForm(AuthenticationForm):
-    username = UsernameField(label="Email", widget=forms.EmailInput(attrs={"autofocus": True}))
-
     def clean_username(self):
         return self.cleaned_data["username"].lower()
 
