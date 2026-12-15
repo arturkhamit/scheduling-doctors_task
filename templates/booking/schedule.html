@@ -2,20 +2,30 @@
 {% block title %}My schedule{% endblock %}
 {% block content %}
 <h1>My schedule</h1>
-<p>Your working hours repeat every week. Times are in your timezone, {{ user.timezone }} (<a href="{% url 'profile' %}">change</a>).
-  From and To apply only to days marked as working.</p>
+<p>Your working hours repeat every week. Times are in your timezone, {{ user.timezone }} (<a href="{% url 'profile' %}">change</a>).</p>
+<p>Each working day has a first shift and an optional second shift. Each shift can have a break, for example for lunch; leave the break at "—" if there is none. Times apply only to days marked as working.</p>
 {% if has_errors %}<p role="alert">Some days have errors. Nothing was saved; fix them below.</p>{% endif %}
 <form method="post">
   {% csrf_token %}
   {% for f in forms %}
   <fieldset>
     <legend>{{ f.label }}</legend>
-    {% if f.errors %}
-      <div id="{{ f.prefix }}-errors">{{ f.non_field_errors }}{{ f.start.errors }}{{ f.end.errors }}{{ f.works.errors }}</div>
-    {% endif %}
+    {% if f.errors %}<div id="{{ f.prefix }}-errors">{{ f.non_field_errors }}{% for field in f %}{{ field.errors }}{% endfor %}</div>{% endif %}
     <label>{{ f.works }} Working <span class="visually-hidden">on {{ f.label }}</span></label>
-    <label for="{{ f.start.id_for_label }}">From</label> {{ f.start }}
-    <label for="{{ f.end.id_for_label }}">To</label> {{ f.end }}
+    <fieldset>
+      <legend>First shift</legend>
+      <label for="{{ f.start.id_for_label }}">From</label> {{ f.start }}
+      <label for="{{ f.end.id_for_label }}">To</label> {{ f.end }}
+      <label for="{{ f.break_start.id_for_label }}">Break from</label> {{ f.break_start }}
+      <label for="{{ f.break_end.id_for_label }}">Break to</label> {{ f.break_end }}
+    </fieldset>
+    <fieldset>
+      <legend>Second shift (optional)</legend>
+      <label for="{{ f.shift2_start.id_for_label }}">From</label> {{ f.shift2_start }}
+      <label for="{{ f.shift2_end.id_for_label }}">To</label> {{ f.shift2_end }}
+      <label for="{{ f.shift2_break_start.id_for_label }}">Break from</label> {{ f.shift2_break_start }}
+      <label for="{{ f.shift2_break_end.id_for_label }}">Break to</label> {{ f.shift2_break_end }}
+    </fieldset>
   </fieldset>
   {% endfor %}
   <button type="submit">Save schedule</button>

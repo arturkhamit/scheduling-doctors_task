@@ -23,5 +23,5 @@ class BookingUserAdmin(UserAdmin):
 
 @admin.register(WorkingHours)
 class WorkingHoursAdmin(admin.ModelAdmin):
-    list_display = ("doctor", "weekday", "start", "end")
+    list_display = ("doctor", "weekday", "start", "end", "break_start", "break_end")
     list_filter = ("weekday",)

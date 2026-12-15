@@ -1,4 +1,5 @@
 import hmac
+from datetime import time
 
 from django import forms
 from django.conf import settings
@@ -66,28 +67,67 @@ HALF_HOURS = [f"{h:02d}:{m:02d}" for h in range(24) for m in (0, 30)]
 TIME_CHOICES = [(t, t) for t in HALF_HOURS]
 
 
+OPTIONAL_TIME_CHOICES = [("", "—")] + TIME_CHOICES
+SHIFT_FIELDS = ("start", "end", "break_start", "break_end")
+
+
 class WorkingDayForm(forms.Form):
+    """A weekday: first shift, optional second shift, each with an optional break."""
+
     works = forms.BooleanField(required=False)
     start = forms.ChoiceField(choices=TIME_CHOICES, initial="09:00", required=False)
     end = forms.ChoiceField(choices=TIME_CHOICES, initial="17:00", required=False)
+    break_start = forms.ChoiceField(choices=OPTIONAL_TIME_CHOICES, required=False)
+    break_end = forms.ChoiceField(choices=OPTIONAL_TIME_CHOICES, required=False)
+    shift2_start = forms.ChoiceField(choices=OPTIONAL_TIME_CHOICES, required=False)
+    shift2_end = forms.ChoiceField(choices=OPTIONAL_TIME_CHOICES, required=False)
+    shift2_break_start = forms.ChoiceField(choices=OPTIONAL_TIME_CHOICES, required=False)
+    shift2_break_end = forms.ChoiceField(choices=OPTIONAL_TIME_CHOICES, required=False)
 
-    def __init__(self, *args, weekday, **kwargs):
-        super().__init__(*args, prefix=f"day{weekday}", **kwargs)
+    def __init__(self, *args, weekday, shifts=(), **kwargs):
+        initial = None
+        if shifts:
+            initial = {"works": True}
+            for prefix, shift in zip(("", "shift2_"), shifts):
+                for name in SHIFT_FIELDS:
+                    value = getattr(shift, name)
+                    initial[prefix + name] = f"{value:%H:%M}" if value else ""
+        super().__init__(*args, prefix=f"day{weekday}", initial=initial, **kwargs)
         self.weekday = weekday
         self.label = WorkingHours.Weekday(weekday).label
         if self.is_bound and self.errors:
-            for name in ("start", "end"):
-                self.fields[name].widget.attrs.update(
-                    {"aria-invalid": "true", "aria-describedby": f"{self.prefix}-errors"}
-                )
+            for field in self.fields.values():
+                field.widget.attrs.update({"aria-invalid": "true", "aria-describedby": f"{self.prefix}-errors"})
+
+    @staticmethod
+    def _check_shift(name, start, end, break_start, break_end):
+        """Return an error message for one shift, or None. "HH:MM" strings compare correctly as text."""
+        if not start or not end:
+            return f"Pick both From and To for the {name}."
+        if start >= end:
+            return f"The {name} must end after it starts."
+        if bool(break_start) != bool(break_end):
+            return f"The break in the {name} needs both From and To."
+        if break_start and not (start < break_start < break_end < end):
+            return f"The break must lie inside the {name}."
+        return None
 
     def clean(self):
         cleaned = super().clean()
+        cleaned["shifts"] = []
         if not cleaned.get("works"):
             return cleaned
-        if not cleaned.get("start") or not cleaned.get("end"):
-            raise forms.ValidationError("Pick both From and To for a working day.")
-        # "HH:MM" strings compare correctly as text
-        if cleaned["start"] >= cleaned["end"]:
-            raise forms.ValidationError("End time must be after start time.")
+        first = tuple(cleaned.get(n) for n in SHIFT_FIELDS)
+        second = tuple(cleaned.get("shift2_" + n) for n in SHIFT_FIELDS)
+        shifts = [("first shift", first)]
+        if any(second):
+            shifts.append(("second shift", second))
+        for name, shift in shifts:
+            if error := self._check_shift(name, *shift):
+                raise forms.ValidationError(error)
+        if len(shifts) == 2 and second[0] < first[1]:
+            raise forms.ValidationError("The second shift must start after the first one ends.")
+        cleaned["shifts"] = [
+            {n: time.fromisoformat(v) if v else None for n, v in zip(SHIFT_FIELDS, shift)} for _, shift in shifts
+        ]
         return cleaned

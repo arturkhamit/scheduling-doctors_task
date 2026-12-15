@@ -64,8 +64,17 @@ class User(AbstractUser):
         return self.get_full_name() or self.email
 
 
+def on_half_hour_grid(t):
+    return t.minute in (0, 30) and not t.second and not t.microsecond
+
+
 class WorkingHours(models.Model):
-    """One continuous block per weekday, in the doctor's own timezone; repeats every week."""
+    """One shift on a weekday (up to two per day), with an optional break inside it.
+
+    Times are local times in the doctor's own timezone; the schedule repeats every week.
+    """
+
+    MAX_SHIFTS_PER_DAY = 2
 
     class Weekday(models.IntegerChoices):
         MONDAY = 0, "Monday"
@@ -80,22 +89,46 @@ class WorkingHours(models.Model):
     weekday = models.PositiveSmallIntegerField(choices=Weekday.choices)
     start = models.TimeField()
     end = models.TimeField()
+    break_start = models.TimeField(null=True, blank=True)
+    break_end = models.TimeField(null=True, blank=True)
 
     class Meta:
-        ordering = ["weekday"]
+        ordering = ["weekday", "start"]
         constraints = [
-            models.UniqueConstraint(fields=["doctor", "weekday"], name="one_block_per_doctor_day"),
+            models.UniqueConstraint(fields=["doctor", "weekday", "start"], name="unique_shift_start"),
             models.CheckConstraint(condition=models.Q(start__lt=models.F("end")), name="start_before_end"),
+            models.CheckConstraint(
+                condition=models.Q(break_start__isnull=True, break_end__isnull=True)
+                | models.Q(
+                    break_start__gt=models.F("start"),
+                    break_end__gt=models.F("break_start"),
+                    break_end__lt=models.F("end"),
+                ),
+                name="break_inside_shift",
+            ),
         ]
 
     def clean(self):
-        for t in (self.start, self.end):
-            if t and (t.minute not in (0, 30) or t.second or t.microsecond):
-                raise ValidationError("Working hours must start and end on :00 or :30.")
+        times = [t for t in (self.start, self.end, self.break_start, self.break_end) if t]
+        if not all(on_half_hour_grid(t) for t in times):
+            raise ValidationError("Working hours and breaks must start and end on :00 or :30.")
         if self.doctor_id and not self.doctor.is_doctor:
             raise ValidationError("Working hours can only belong to a doctor.")
         if self.start and self.end and self.start >= self.end:
             raise ValidationError("End time must be after start time.")
+        if (self.break_start is None) != (self.break_end is None):
+            raise ValidationError("A break needs both a start and an end.")
+        if self.break_start and not (self.start < self.break_start < self.break_end < self.end):
+            raise ValidationError("A break must lie strictly inside its shift.")
+        if self.doctor_id and self.start and self.end:
+            siblings = WorkingHours.objects.filter(doctor_id=self.doctor_id, weekday=self.weekday).exclude(pk=self.pk)
+            if siblings.filter(start__lt=self.end, end__gt=self.start).exists():
+                raise ValidationError("Shifts on the same day must not overlap.")
+            if siblings.count() >= self.MAX_SHIFTS_PER_DAY:
+                raise ValidationError(f"At most {self.MAX_SHIFTS_PER_DAY} shifts per day.")
 
     def __str__(self):
-        return f"{self.doctor} {self.get_weekday_display()} {self.start:%H:%M}-{self.end:%H:%M}"
+        text = f"{self.doctor} {self.get_weekday_display()} {self.start:%H:%M}-{self.end:%H:%M}"
+        if self.break_start and self.break_end:
+            text += f" (break {self.break_start:%H:%M}-{self.break_end:%H:%M})"
+        return text
