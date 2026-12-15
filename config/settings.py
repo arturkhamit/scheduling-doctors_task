@@ -93,6 +93,8 @@ DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.sqlite3',
         'NAME': BASE_DIR / 'db.sqlite3',
+        # Writers take the lock at BEGIN, so the booking checks and insert run one at a time.
+        'OPTIONS': {'transaction_mode': 'IMMEDIATE'},
     }
 }
 

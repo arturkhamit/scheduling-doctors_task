@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Confirm appointment{% endblock %}
+{% block content %}
+<h1>Confirm appointment</h1>
+<p>{{ doctor }}<br>
+  <time datetime="{{ start|date:'c' }}">{{ start|date:"l, j F Y, H:i" }}</time> (30 minutes, your timezone {{ user.timezone }})</p>
+<form method="post">
+  {% csrf_token %}
+  <input type="hidden" name="start" value="{{ start|date:'U' }}">
+  <button type="submit">Book</button>
+</form>
+<p><a href="{% url 'doctor_detail' doctor.pk %}">Pick another time</a></p>
+{% endblock %}

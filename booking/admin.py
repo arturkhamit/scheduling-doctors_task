@@ -1,7 +1,7 @@
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin
 
-from .models import User, WorkingHours
+from .models import Appointment, User, WorkingHours
 
 
 @admin.register(User)
@@ -25,3 +25,10 @@ class BookingUserAdmin(UserAdmin):
 class WorkingHoursAdmin(admin.ModelAdmin):
     list_display = ("doctor", "weekday", "start", "end", "break_start", "break_end")
     list_filter = ("weekday",)
+
+
+@admin.register(Appointment)
+class AppointmentAdmin(admin.ModelAdmin):
+    list_display = ("start", "doctor", "patient", "created_at")
+    list_filter = ("doctor",)
+    raw_id_fields = ("doctor", "patient")

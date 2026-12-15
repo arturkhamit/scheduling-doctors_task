@@ -1,10 +1,34 @@
 {% extends "base.html" %}
 {% block content %}
-<h1>Doctor booking</h1>
-{% if user.is_authenticated %}
-  <p>Signed in as {{ user }} ({{ user.get_role_display }}).</p>
-{% else %}
+{% if not user.is_authenticated %}
+  <h1>Doctor booking</h1>
   <p>Book a 30-minute appointment with a doctor online.</p>
   <p><a href="{% url 'signup' %}">Create an account</a> or <a href="{% url 'login' %}">log in</a>.</p>
+{% elif user.is_doctor %}
+  <h1>Upcoming appointments</h1>
+  <p>Times are in your timezone, {{ user.timezone }}. <a href="{% url 'schedule' %}">Edit my schedule</a></p>
+  {% if upcoming %}
+  <ul>
+    {% for a in upcoming %}<li><time datetime="{{ a.start|date:'c' }}">{{ a.start|date:"D j M Y, H:i" }}–{{ a.end|date:"H:i" }}</time> · {{ a.patient }}</li>{% endfor %}
+  </ul>
+  {% else %}
+  <p>No upcoming appointments.</p>
+  {% endif %}
+{% else %}
+  <h1>My appointments</h1>
+  <p>Times are in your timezone, {{ user.timezone }}. <a href="{% url 'doctor_list' %}">Book an appointment</a></p>
+  {% if upcoming %}
+  <ul>
+    {% for a in upcoming %}<li><time datetime="{{ a.start|date:'c' }}">{{ a.start|date:"D j M Y, H:i" }}–{{ a.end|date:"H:i" }}</time> · {{ a.doctor }}</li>{% endfor %}
+  </ul>
+  {% else %}
+  <p>You have no upcoming appointments.</p>
+  {% endif %}
+  {% if past %}
+  <h2>Past appointments</h2>
+  <ul>
+    {% for a in past %}<li><time datetime="{{ a.start|date:'c' }}">{{ a.start|date:"D j M Y, H:i" }}</time> · {{ a.doctor }}</li>{% endfor %}
+  </ul>
+  {% endif %}
 {% endif %}
 {% endblock %}

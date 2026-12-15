@@ -1,3 +1,4 @@
+from datetime import timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 
 from django.contrib.auth.models import AbstractUser, BaseUserManager
@@ -138,3 +139,29 @@ class WorkingHours(models.Model):
         if self.break_start and self.break_end:
             text += f" (break {self.break_start:%H:%M}-{self.break_end:%H:%M})"
         return text
+
+
+class Appointment(models.Model):
+    """A booked 30-minute appointment. start is stored in UTC and is independent of the schedule,
+    so changing working hours never removes appointments that were already booked."""
+
+    DURATION = timedelta(minutes=30)
+
+    doctor = models.ForeignKey(User, on_delete=models.PROTECT, related_name="appointments_as_doctor")
+    patient = models.ForeignKey(User, on_delete=models.PROTECT, related_name="appointments_as_patient")
+    start = models.DateTimeField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["start"]
+        constraints = [
+            models.UniqueConstraint(fields=["doctor", "start"], name="one_patient_per_doctor_slot"),
+            models.UniqueConstraint(fields=["patient", "start"], name="patient_not_twice_at_once"),
+        ]
+
+    @property
+    def end(self):
+        return self.start + self.DURATION
+
+    def __str__(self):
+        return f"{self.patient} with {self.doctor} at {self.start:%Y-%m-%d %H:%M %Z}"
