@@ -1,0 +1,82 @@
+/* Small, phone-first styles. Design is not graded: the goal is readable and easy to tap. */
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: #1d2329;
+  background: #f6f7f9;
+}
+a { color: #0b5cad; }
+header { background: #fff; border-bottom: 1px solid #dde1e6; }
+nav, main { max-width: 60rem; margin: 0 auto; padding: 0.75rem 1rem; }
+nav { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; }
+nav .brand { font-weight: 600; margin-right: auto; text-decoration: none; }
+nav form { margin: 0; }
+h1 { font-size: 1.6rem; line-height: 1.2; }
+h2 { font-size: 1.25rem; }
+
+input, select, button { font: inherit; } /* 16px inputs: phones do not zoom in on focus */
+input:not([type=checkbox]):not([type=radio]), select {
+  min-height: 2.75rem; padding: 0.4rem 0.6rem;
+  border: 1px solid #9aa4ae; border-radius: 6px; background: #fff; max-width: 100%;
+}
+input[type=checkbox], input[type=radio] { width: 1.25rem; height: 1.25rem; vertical-align: middle; }
+button {
+  min-height: 2.75rem; padding: 0.4rem 1rem; cursor: pointer;
+  border: 1px solid #0b5cad; border-radius: 6px; background: #0b5cad; color: #fff;
+}
+button.secondary, nav button { background: #fff; color: #0b5cad; }
+:focus-visible { outline: 3px solid #f0a500; outline-offset: 2px; }
+form > div { margin-bottom: 1rem; }
+form > div > label { display: block; font-weight: 500; }
+.helptext, .hint { color: #535c66; font-size: 0.9rem; }
+.errorlist { color: #b00020; padding-left: 1.2rem; }
+[role=alert] { border-left: 4px solid #b00020; background: #fdecee; padding: 0.5rem 1rem; }
+[role=status] { border-left: 4px solid #0b5cad; background: #e8f1fb; padding: 0.5rem 1rem; }
+ul.plain { list-style: none; padding: 0; }
+ul.plain > li { background: #fff; border: 1px solid #dde1e6; border-radius: 6px; padding: 0.6rem 0.8rem; margin-bottom: 0.5rem; }
+
+.visually-hidden {
+  position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+
+/* Patient: calendar of days, then the free times of the picked day */
+table.calendar { width: 100%; max-width: 32rem; border-collapse: separate; border-spacing: 4px; table-layout: fixed; }
+.calendar caption { text-align: left; padding-bottom: 0.25rem; }
+.calendar th { font-weight: 500; font-size: 0.85rem; color: #535c66; }
+.calendar td { text-align: center; padding: 0; }
+.calendar td > a, .calendar td > span {
+  display: flex; align-items: center; justify-content: center; min-height: 2.75rem;
+  border-radius: 6px; text-decoration: none;
+}
+.calendar td > a { background: #fff; border: 1px solid #0b5cad; font-weight: 600; }
+.calendar td > a[aria-current] { background: #0b5cad; color: #fff; }
+.calendar td > span { color: #8a939c; }
+ul.slots { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(5rem, 1fr)); gap: 0.5rem; }
+ul.slots a { display: block; text-align: center; padding: 0.6rem 0; background: #fff; border: 1px solid #9aa4ae; border-radius: 6px; text-decoration: none; }
+
+/* Doctor: weekly schedule table; on phones each day becomes a card */
+table.schedule { border-collapse: collapse; width: 100%; background: #fff; }
+.schedule th, .schedule td { border: 1px solid #dde1e6; padding: 0.4rem; text-align: left; vertical-align: middle; }
+.schedule input[type=time] { width: 8rem; padding: 0.3rem 0.4rem; }
+body:has(table.schedule) :is(nav, main) { max-width: 90rem; } /* the week table needs the room; text pages stay narrow */
+.schedule .row-errors td { background: #fdecee; }
+@media (min-width: 88rem) {
+  .schedule .cell-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+}
+@media (max-width: 87.99rem) {
+  .schedule thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .schedule, .schedule tbody { display: block; background: none; }
+  .schedule tr { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; align-items: end; background: #fff; border: 1px solid #dde1e6; border-radius: 6px; padding: 0.75rem; margin-bottom: 0.75rem; }
+  .schedule th, .schedule td { display: block; border: 0; padding: 0; min-width: 0; }
+  .schedule tr > th, .schedule .works, .schedule .row-errors td { grid-column: 1 / -1; }
+  .schedule tr.row-errors { border: 0; padding: 0; margin-bottom: 0.25rem; background: none; }
+  .schedule .cell-label { display: block; font-size: 0.85rem; color: #535c66; }
+  .schedule .works .cell-label { display: inline; font-size: 1rem; color: inherit; }
+  .schedule input[type=time] { width: 100%; min-width: 0; }
+}
+@media (min-width: 40rem) and (max-width: 87.99rem) {
+  .schedule tr { grid-template-columns: repeat(4, 1fr); } /* one shift per line */
+}

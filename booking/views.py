@@ -2,12 +2,12 @@ from django.contrib import messages
 from django.contrib.auth import login
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
-from datetime import UTC, datetime
-from itertools import groupby
+from datetime import UTC, date, datetime, timedelta
 
 from django.db import IntegrityError, transaction
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 
 from .forms import ProfileForm, SignUpForm, WorkingDayForm
@@ -110,15 +110,49 @@ def doctor_list(request):
     return render(request, "booking/doctor_list.html", {"doctors": doctors})
 
 
+def _parse_date(raw):
+    try:
+        return date.fromisoformat(raw)
+    except (TypeError, ValueError):
+        return None
+
+
 @patient_required
 def doctor_detail(request, pk):
     doctor = _active_doctor(pk)
-    slots = [timezone.localtime(s) for s in free_slots(doctor)]  # in the patient's timezone
-    days = [(day, list(day_slots)) for day, day_slots in groupby(slots, key=lambda s: s.date())]
+    booked_days = _days_booked_with(request.user, doctor)  # one appointment per doctor per day
+    by_day = {}  # the patient's local date -> free slots, in the patient's timezone
+    for slot in free_slots(doctor):
+        if _doctor_day(doctor, slot) in booked_days:
+            continue
+        local = timezone.localtime(slot)
+        by_day.setdefault(local.date(), []).append(local)
+
+    # A calendar of whole weeks, from this week's Monday to the end of the booking horizon.
+    today = timezone.localdate()
+    last = max([today + timedelta(days=BOOKING_HORIZON_DAYS - 1), *by_day])
+    monday = today - timedelta(days=today.weekday())
+    weeks = [
+        [(d, d in by_day) for d in (monday + timedelta(days=w * 7 + i) for i in range(7))]
+        for w in range((last - monday).days // 7 + 1)
+    ]
+
+    requested = _parse_date(request.GET.get("date"))
+    selected = requested if requested in by_day else next(iter(by_day), None)
     return render(
         request,
         "booking/doctor_detail.html",
-        {"doctor": doctor, "days": days, "horizon_days": BOOKING_HORIZON_DAYS},
+        {
+            "doctor": doctor,
+            "has_booking": bool(booked_days),
+            "weeks": weeks,
+            "today": today,
+            "slots_by_day": by_day,
+            "selected": selected,
+            "slots": by_day.get(selected, []),
+            "requested_unavailable": requested is not None and requested != selected,
+            "horizon_days": BOOKING_HORIZON_DAYS,
+        },
     )
 
 
@@ -131,11 +165,38 @@ def _requested_start(request):
         raise Http404("Unknown time slot")
 
 
+def _back_to_day(doctor, day):
+    """Back to the doctor page with the given day (a date or None) selected."""
+    url = reverse("doctor_detail", args=[doctor.pk])
+    return redirect(f"{url}?date={day.isoformat()}" if day else url)
+
+
 def _patient_clash(patient, start):
     """Whether the patient already has an appointment overlapping a 30-minute slot at start."""
     return patient.appointments_as_patient.filter(
         start__gt=start - Appointment.DURATION, start__lt=start + Appointment.DURATION
     ).exists()
+
+
+def _doctor_day(doctor, start):
+    """The doctor's local working day a slot falls on."""
+    return start.astimezone(doctor.tzinfo).date()
+
+
+def _days_booked_with(patient, doctor):
+    """The doctor's local days on which the patient already has an appointment with this doctor."""
+    since = timezone.now() - timedelta(days=2)  # older ones cannot share a day with a bookable slot (even 25h DST days)
+    starts = patient.appointments_as_patient.filter(doctor=doctor, start__gte=since).values_list("start", flat=True)
+    return {_doctor_day(doctor, s) for s in starts}
+
+
+def _patient_conflict(patient, doctor, start):
+    """Why the patient may not take this slot, or None."""
+    if _patient_clash(patient, start):
+        return "You already have another appointment at that time."
+    if _doctor_day(doctor, start) in _days_booked_with(patient, doctor):
+        return f"You already have an appointment with {doctor} that day. You can book one appointment per doctor per day."
+    return None
 
 
 @patient_required
@@ -149,21 +210,22 @@ def book(request, pk):
     # that covers working hours, breaks, the past, the booking horizon and slots already taken.
     if start not in free_slots(doctor):
         messages.error(request, "This time is no longer available. Please pick another one.")
-        return redirect("doctor_detail", pk=doctor.pk)
-    if _patient_clash(request.user, start):
-        messages.error(request, "You already have another appointment at that time.")
-        return redirect("doctor_detail", pk=doctor.pk)
+        return _back_to_day(doctor, timezone.localdate(start))
+    if problem := _patient_conflict(request.user, doctor, start):
+        messages.error(request, problem)
+        return _back_to_day(doctor, timezone.localdate(start))
 
     if request.method == "POST":
         try:
             with transaction.atomic():
-                # checked again inside the transaction: two tabs booking different doctors at once
-                if _patient_clash(request.user, start):
-                    raise IntegrityError("patient already busy")
+                # checked again inside the transaction: two tabs booking at once
+                if problem := _patient_conflict(request.user, doctor, start):
+                    messages.error(request, problem)
+                    return _back_to_day(doctor, timezone.localdate(start))
                 Appointment.objects.create(doctor=doctor, patient=request.user, start=start)
         except IntegrityError:  # the slot (or the patient) got booked between our check and the insert
             messages.error(request, "This time was just taken. Please pick another one.")
-            return redirect("doctor_detail", pk=doctor.pk)
+            return _back_to_day(doctor, timezone.localdate(start))
         messages.success(request, f"Booked with {doctor} on {timezone.localtime(start):%a %d %b %Y, %H:%M}.")
         return redirect("home")
     return render(request, "booking/book_confirm.html", {"doctor": doctor, "start": start})

@@ -8,7 +8,7 @@
   <h1>Upcoming appointments</h1>
   <p>Times are in your timezone, {{ user.timezone }}. <a href="{% url 'schedule' %}">Edit my schedule</a></p>
   {% if upcoming %}
-  <ul>
+  <ul class="plain">
     {% for a in upcoming %}<li><time datetime="{{ a.start|date:'c' }}">{{ a.start|date:"D j M Y, H:i" }}–{{ a.end|date:"H:i" }}</time> · {{ a.patient }}</li>{% endfor %}
   </ul>
   {% else %}
@@ -18,7 +18,7 @@
   <h1>My appointments</h1>
   <p>Times are in your timezone, {{ user.timezone }}. <a href="{% url 'doctor_list' %}">Book an appointment</a></p>
   {% if upcoming %}
-  <ul>
+  <ul class="plain">
     {% for a in upcoming %}<li><time datetime="{{ a.start|date:'c' }}">{{ a.start|date:"D j M Y, H:i" }}–{{ a.end|date:"H:i" }}</time> · {{ a.doctor }}</li>{% endfor %}
   </ul>
   {% else %}
@@ -26,7 +26,7 @@
   {% endif %}
   {% if past %}
   <h2>Past appointments</h2>
-  <ul>
+  <ul class="plain">
     {% for a in past %}<li><time datetime="{{ a.start|date:'c' }}">{{ a.start|date:"D j M Y, H:i" }}</time> · {{ a.doctor }}</li>{% endfor %}
   </ul>
   {% endif %}

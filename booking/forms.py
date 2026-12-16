@@ -1,11 +1,9 @@
 import hmac
-from datetime import time
-
 from django import forms
 from django.conf import settings
 from django.contrib.auth.forms import AuthenticationForm, BaseUserCreationForm
 
-from .models import TIMEZONES, User, WorkingHours
+from .models import TIMEZONES, User, WorkingHours, on_half_hour_grid
 
 TIMEZONE_CHOICES = [(tz, tz) for tz in sorted(TIMEZONES)]
 
@@ -62,28 +60,27 @@ class ProfileForm(forms.ModelForm):
         fields = ("first_name", "last_name", "timezone")
 
 
-# Slots start on :00 and :30, so working hours are picked from the same half-hour grid.
-HALF_HOURS = [f"{h:02d}:{m:02d}" for h in range(24) for m in (0, 30)]
-TIME_CHOICES = [(t, t) for t in HALF_HOURS]
-
-
-BREAK_CHOICES = [("", "No break")] + TIME_CHOICES
-SECOND_SHIFT_CHOICES = [("", "No second shift")] + TIME_CHOICES
 SHIFT_FIELDS = ("start", "end", "break_start", "break_end")
+
+
+def half_hour_field(initial=None):
+    # step=1800 makes the browser offer only :00 and :30; the server checks it again in clean()
+    widget = forms.TimeInput(format="%H:%M", attrs={"type": "time", "step": 1800, "class": "half-hour"})
+    return forms.TimeField(required=False, initial=initial, widget=widget)
 
 
 class WorkingDayForm(forms.Form):
     """A weekday: first shift, optional second shift, each with an optional break."""
 
     works = forms.BooleanField(required=False)
-    start = forms.ChoiceField(choices=TIME_CHOICES, initial="09:00", required=False)
-    end = forms.ChoiceField(choices=TIME_CHOICES, initial="17:00", required=False)
-    break_start = forms.ChoiceField(choices=BREAK_CHOICES, required=False)
-    break_end = forms.ChoiceField(choices=BREAK_CHOICES, required=False)
-    shift2_start = forms.ChoiceField(choices=SECOND_SHIFT_CHOICES, required=False)
-    shift2_end = forms.ChoiceField(choices=SECOND_SHIFT_CHOICES, required=False)
-    shift2_break_start = forms.ChoiceField(choices=BREAK_CHOICES, required=False)
-    shift2_break_end = forms.ChoiceField(choices=BREAK_CHOICES, required=False)
+    start = half_hour_field("09:00")
+    end = half_hour_field("17:00")
+    break_start = half_hour_field()
+    break_end = half_hour_field()
+    shift2_start = half_hour_field()
+    shift2_end = half_hour_field()
+    shift2_break_start = half_hour_field()
+    shift2_break_end = half_hour_field()
 
     def __init__(self, *args, weekday, shifts=(), **kwargs):
         initial = None
@@ -100,9 +97,15 @@ class WorkingDayForm(forms.Form):
             for name in SHIFT_FIELDS + tuple("shift2_" + n for n in SHIFT_FIELDS):
                 self.fields[name].widget.attrs.update({"aria-invalid": "true", "aria-describedby": f"{self.prefix}-errors"})
 
+    def cells(self):
+        """The time fields of the day in table order, each with its column name."""
+        for prefix, shift in (("", "First shift"), ("shift2_", "Second shift")):
+            for name, column in zip(SHIFT_FIELDS, ("from", "to", "break from", "break to")):
+                yield self[prefix + name], f"{shift}, {column}"
+
     @staticmethod
     def _check_shift(name, start, end, break_start, break_end):
-        """Return an error message for one shift, or None. "HH:MM" strings compare correctly as text."""
+        """Return an error message for one shift, or None."""
         if not start or not end:
             return f"Pick both From and To for the {name}."
         if start >= end:
@@ -123,12 +126,12 @@ class WorkingDayForm(forms.Form):
         shifts = [("first shift", first)]
         if any(second):
             shifts.append(("second shift", second))
+        if not all(on_half_hour_grid(t) for _, shift in shifts for t in shift if t):
+            raise forms.ValidationError("Times must be on the hour or half hour, such as 09:00 or 09:30.")
         for name, shift in shifts:
             if error := self._check_shift(name, *shift):
                 raise forms.ValidationError(error)
         if len(shifts) == 2 and second[0] < first[1]:
             raise forms.ValidationError("The second shift must start after the first one ends.")
-        cleaned["shifts"] = [
-            {n: time.fromisoformat(v) if v else None for n, v in zip(SHIFT_FIELDS, shift)} for _, shift in shifts
-        ]
+        cleaned["shifts"] = [dict(zip(SHIFT_FIELDS, shift)) for _, shift in shifts]
         return cleaned

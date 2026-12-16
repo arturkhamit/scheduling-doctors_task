@@ -2,17 +2,36 @@
 {% block title %}{{ doctor }}{% endblock %}
 {% block content %}
 <h1>{{ doctor }}</h1>
-<p>Free 30-minute slots for the next {{ horizon_days }} days, shown in your timezone, {{ user.timezone }}.
-  The doctor works in {{ doctor.timezone }}.</p>
-{% for day, slots in days %}
-<section>
-  <h2>{{ day|date:"l, j F Y" }}</h2>
-  <ul>
-    {% for slot in slots %}<li><a href="{% url 'book' doctor.pk %}?start={{ slot|date:'U' }}"><time datetime="{{ slot|date:'c' }}">{{ slot|date:"H:i" }}</time><span class="visually-hidden"> on {{ day|date:"l, j F" }} with {{ doctor }}</span></a></li>{% endfor %}
+<p>Appointments last 30 minutes. Times are in your timezone, {{ user.timezone }}; the doctor works in {{ doctor.timezone }}.</p>
+{% if has_booking %}<p>You can book one appointment with this doctor per day, so days where you already have one are not offered.</p>{% endif %}
+{% if not slots_by_day %}
+<p>No free times in the next {{ horizon_days }} days.</p>
+{% else %}
+{% if requested_unavailable %}<p role="status">There are no free times on that day, so the first day with free times is shown.</p>{% endif %}
+<table class="calendar">
+  <caption>Pick a day. Days with free times are highlighted.</caption>
+  <thead><tr>{% for day, free in weeks.0 %}<th scope="col" abbr="{{ day|date:'l' }}">{{ day|date:"D" }}</th>{% endfor %}</tr></thead>
+  <tbody>
+    {% for week in weeks %}
+    <tr>
+      {% for day, free in week %}
+      <td>
+        {% if free %}<a href="?date={{ day|date:'Y-m-d' }}"{% if day == selected %} aria-current="date"{% endif %}><span aria-hidden="true">{{ day|date:"j" }}</span><span class="visually-hidden">{{ day|date:"l, j F" }}</span></a>
+        {% else %}<span><span aria-hidden="true">{{ day|date:"j" }}</span><span class="visually-hidden">{{ day|date:"l, j F" }}, {% if day < today %}past{% else %}no free times{% endif %}</span></span>{% endif %}
+      </td>
+      {% endfor %}
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+
+<section aria-labelledby="day-heading">
+  <h2 id="day-heading">{{ selected|date:"l, j F Y" }}</h2>
+  <p class="hint">Free times. Pick one to book it.</p>
+  <ul class="slots">
+    {% for slot in slots %}<li><a href="{% url 'book' doctor.pk %}?start={{ slot|date:'U' }}"><time datetime="{{ slot|date:'c' }}">{{ slot|date:"H:i" }}</time><span class="visually-hidden"> on {{ selected|date:"l, j F" }} with {{ doctor }}</span></a></li>{% endfor %}
   </ul>
 </section>
-{% empty %}
-<p>No free slots in the next {{ horizon_days }} days.</p>
-{% endfor %}
+{% endif %}
 <p><a href="{% url 'doctor_list' %}">All doctors</a></p>
 {% endblock %}

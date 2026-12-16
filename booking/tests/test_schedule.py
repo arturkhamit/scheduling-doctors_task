@@ -68,6 +68,8 @@ class ScheduleTests(TestCase):
         cases = {
             "end before start": ("17:00", "09:00"),
             "off the half-hour grid": ("09:15", "17:00"),
+            "seconds are not allowed": ("09:00:30", "17:00"),
+            "not a time": ("nine", "17:00"),
             "break without end": ("09:00", "17:00", "13:00", ""),
             "break outside the shift": ("09:00", "17:00", "17:00", "18:00"),
             "break touching shift start": ("09:00", "17:00", "09:00", "10:00"),
@@ -106,6 +108,11 @@ class ScheduleTests(TestCase):
                 "shift2_start": "15:00", "shift2_end": "19:00", "shift2_break_start": "", "shift2_break_end": "",
             },
         )
+
+    def test_page_uses_half_hour_time_inputs(self):
+        response = self.client.get(self.url)
+        self.assertContains(response, 'type="time"', count=7 * 8)
+        self.assertContains(response, 'step="1800"', count=7 * 8)
 
     def test_doctor_only_changes_own_schedule(self):
         other = User.objects.create_user("other@x.com", PASSWORD, role=User.Role.DOCTOR)

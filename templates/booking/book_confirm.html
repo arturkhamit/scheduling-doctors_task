@@ -9,5 +9,5 @@
   <input type="hidden" name="start" value="{{ start|date:'U' }}">
   <button type="submit">Book</button>
 </form>
-<p><a href="{% url 'doctor_detail' doctor.pk %}">Pick another time</a></p>
+<p><a href="{% url 'doctor_detail' doctor.pk %}?date={{ start|date:'Y-m-d' }}">Pick another time</a></p>
 {% endblock %}

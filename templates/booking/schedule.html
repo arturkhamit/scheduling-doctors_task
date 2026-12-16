@@ -1,10 +1,12 @@
 {% extends "base.html" %}
+{% load static %}
 {% block title %}My schedule{% endblock %}
 {% block content %}
 <h1>My schedule</h1>
 <p>Your working hours repeat every week. Times are in your timezone, {{ user.timezone }} (<a href="{% url 'profile' %}">change</a>).</p>
 <p>Use a <strong>break</strong> for a short pause inside a shift, such as lunch. Use a <strong>second shift</strong> for a long gap,
   for example 09:00–13:00 and 16:00–19:00. Times apply only to days marked as working.</p>
+<p class="hint">Type a time, or use the arrow keys to move it by 30 minutes.</p>
 {% if has_errors %}
 <div role="alert">
   <p>Nothing was saved. Fix these days:</p>
@@ -13,27 +15,35 @@
 {% endif %}
 <form method="post">
   {% csrf_token %}
-  {% for f in forms %}
-  <fieldset id="{{ f.prefix }}">
-    <legend>{{ f.label }}</legend>
-    {% if f.errors %}<div id="{{ f.prefix }}-errors"><strong>{{ f.label }}:</strong>{{ f.non_field_errors }}{% for field in f %}{{ field.errors }}{% endfor %}</div>{% endif %}
-    <label>{{ f.works }} Working <span class="visually-hidden">on {{ f.label }}</span></label>
-    <fieldset>
-      <legend>First shift</legend>
-      <label for="{{ f.start.id_for_label }}">From <span class="visually-hidden">({{ f.label }}, first shift)</span></label> {{ f.start }}
-      <label for="{{ f.end.id_for_label }}">To <span class="visually-hidden">({{ f.label }}, first shift)</span></label> {{ f.end }}
-      <label for="{{ f.break_start.id_for_label }}">Break from <span class="visually-hidden">({{ f.label }}, first shift)</span></label> {{ f.break_start }}
-      <label for="{{ f.break_end.id_for_label }}">Break to <span class="visually-hidden">({{ f.label }}, first shift)</span></label> {{ f.break_end }}
-    </fieldset>
-    <fieldset>
-      <legend>Second shift (optional)</legend>
-      <label for="{{ f.shift2_start.id_for_label }}">From <span class="visually-hidden">({{ f.label }}, second shift)</span></label> {{ f.shift2_start }}
-      <label for="{{ f.shift2_end.id_for_label }}">To <span class="visually-hidden">({{ f.label }}, second shift)</span></label> {{ f.shift2_end }}
-      <label for="{{ f.shift2_break_start.id_for_label }}">Break from <span class="visually-hidden">({{ f.label }}, second shift)</span></label> {{ f.shift2_break_start }}
-      <label for="{{ f.shift2_break_end.id_for_label }}">Break to <span class="visually-hidden">({{ f.label }}, second shift)</span></label> {{ f.shift2_break_end }}
-    </fieldset>
-  </fieldset>
-  {% endfor %}
-  <button type="submit">Save schedule</button>
+  <table class="schedule">
+    <caption class="visually-hidden">Weekly working hours</caption>
+    <thead>
+      <tr>
+        <th scope="col" rowspan="2">Day</th>
+        <th scope="col" rowspan="2">Working</th>
+        <th scope="colgroup" colspan="4">First shift</th>
+        <th scope="colgroup" colspan="4">Second shift (optional)</th>
+      </tr>
+      <tr>
+        {% for i in "12" %}<th scope="col">From</th><th scope="col">To</th><th scope="col">Break from</th><th scope="col">Break to</th>{% endfor %}
+      </tr>
+    </thead>
+    <tbody>
+      {% for f in forms %}
+      {% if f.errors %}
+      <tr class="row-errors" id="{{ f.prefix }}"><td colspan="10" id="{{ f.prefix }}-errors"><strong>{{ f.label }}:</strong>{{ f.non_field_errors }}{% for field in f %}{{ field.errors }}{% endfor %}</td></tr>
+      {% endif %}
+      <tr{% if not f.errors %} id="{{ f.prefix }}"{% endif %}>
+        <th scope="row">{{ f.label }}</th>
+        <td class="works"><label>{{ f.works }} <span class="cell-label">Working</span><span class="visually-hidden"> on {{ f.label }}</span></label></td>
+        {% for field, column in f.cells %}
+        <td><label for="{{ field.id_for_label }}"><span class="cell-label">{{ column }}</span><span class="visually-hidden"> ({{ f.label }})</span></label>{{ field }}</td>
+        {% endfor %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <p><button type="submit">Save schedule</button></p>
 </form>
 {% endblock %}
+{% block scripts %}<script src="{% static 'booking/time-step.js' %}"></script>{% endblock %}

@@ -1,18 +1,19 @@
-<!DOCTYPE html>
+{% load static %}<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Doctor booking{% endblock %}</title>
+  <link rel="stylesheet" href="{% static 'booking/site.css' %}">
 </head>
 <body>
   <header>
     <nav>
-      <a href="{% url 'home' %}">Doctor booking</a>
+      <a class="brand" href="{% url 'home' %}">Doctor booking</a>
       {% if user.is_authenticated %}
         {% if user.is_doctor %}<a href="{% url 'schedule' %}">My schedule</a>{% else %}<a href="{% url 'doctor_list' %}">Book an appointment</a>{% endif %}
         <a href="{% url 'profile' %}">{{ user }} ({{ user.get_role_display }}, {{ user.timezone }})</a>
-        <form method="post" action="{% url 'logout' %}" style="display:inline">
+        <form method="post" action="{% url 'logout' %}">
           {% csrf_token %}<button type="submit">Log out</button>
         </form>
       {% else %}
@@ -25,5 +26,6 @@
     {% for message in messages %}<p role="{% if message.level_tag == 'error' %}alert{% else %}status{% endif %}">{{ message }}</p>{% endfor %}
     {% block content %}{% endblock %}
   </main>
+  {% block scripts %}{% endblock %}
 </body>
 </html>

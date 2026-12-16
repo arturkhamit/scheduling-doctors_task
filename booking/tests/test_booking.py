@@ -82,6 +82,8 @@ class BookingBase(TestCase):
         self.patient = User.objects.create_user("pat@x.com", PASSWORD, timezone="Europe/Berlin")
         self.client.force_login(self.patient)
         self.slot = free_slots(self.doctor)[-1]
+        self.berlin = ZoneInfo("Europe/Berlin")
+        self.day_url = f"{reverse('doctor_detail', args=[self.doctor.pk])}?date={self.slot.astimezone(self.berlin).date()}"
 
     def book(self, start=None, doctor=None):
         start = start or self.slot
@@ -105,7 +107,7 @@ class BookingTests(BookingBase):
     def test_taken_slot_is_rejected(self):
         other = User.objects.create_user("other@x.com", PASSWORD)
         Appointment.objects.create(doctor=self.doctor, patient=other, start=self.slot)
-        self.assertRedirects(self.book(), reverse("doctor_detail", args=[self.doctor.pk]))
+        self.assertRedirects(self.book(), self.day_url)
         self.assertEqual(Appointment.objects.count(), 1)
 
     def test_times_outside_free_slots_are_rejected(self):
@@ -137,7 +139,7 @@ class BookingTests(BookingBase):
         # pretend the slot still looked free when we checked, as in a real race
         with mock.patch("booking.views.free_slots", return_value=[self.slot]):
             response = self.book()
-        self.assertRedirects(response, reverse("doctor_detail", args=[self.doctor.pk]))
+        self.assertRedirects(response, self.day_url)
         self.assertEqual(Appointment.objects.count(), 1)
 
     def test_doctors_cannot_book(self):
@@ -153,8 +155,22 @@ class BookingTests(BookingBase):
 
     def test_doctor_list_and_slots_page(self):
         self.assertContains(self.client.get(reverse("doctor_list")), "Greg House")
-        response = self.client.get(reverse("doctor_detail", args=[self.doctor.pk]))
+        response = self.client.get(self.day_url)
         self.assertContains(response, f"?start={int(self.slot.timestamp())}")
+
+    def test_calendar_defaults_to_the_first_free_day(self):
+        url = reverse("doctor_detail", args=[self.doctor.pk])
+        context = self.client.get(url).context
+        first_day = free_slots(self.doctor)[0].astimezone(self.berlin).date()
+        self.assertEqual(context["selected"], first_day)
+        self.assertFalse(context["requested_unavailable"])
+        self.assertTrue(all(len(week) == 7 and week[0][0].weekday() == 0 for week in context["weeks"]))
+        free_days = {day for week in context["weeks"] for day, free in week if free}
+        self.assertEqual(free_days, set(context["slots_by_day"]))
+        # a day without free times falls back to the first free day, with a note; a garbage date too
+        context = self.client.get(url, {"date": "2001-01-01"}).context
+        self.assertEqual((context["selected"], context["requested_unavailable"]), (first_day, True))
+        self.assertEqual(self.client.get(url, {"date": "garbage"}).context["selected"], first_day)
 
 
 class AppointmentListTests(TestCase):
@@ -215,9 +231,10 @@ class TimezoneEdgeTests(TestCase):
         doctor = make_doctor(tz="America/Los_Angeles", shifts=[(d, time(15), time(16)) for d in range(7)])
         patient = User.objects.create_user("pat@x.com", PASSWORD, timezone="Pacific/Auckland")
         self.client.force_login(patient)
-        days = self.client.get(reverse("doctor_detail", args=[doctor.pk])).context["days"]
+        days = self.client.get(reverse("doctor_detail", args=[doctor.pk])).context["slots_by_day"]
         auckland = ZoneInfo("Pacific/Auckland")
-        for day, slots in days:
+        self.assertTrue(days)
+        for day, slots in days.items():
             for slot in slots:
                 self.assertEqual(slot.date(), day)
                 self.assertEqual(slot.tzinfo, auckland)
@@ -244,3 +261,47 @@ class PatientOverlapTests(BookingBase):
         now = datetime.now(UTC)
         Appointment.objects.create(doctor=self.doctor, patient=self.patient, start=now - timedelta(minutes=10))
         self.assertEqual(len(self.client.get(reverse("home")).context["upcoming"]), 1)
+
+
+class OnePerDoctorPerDayTests(BookingBase):
+    def test_second_booking_with_the_same_doctor_that_day_is_rejected(self):
+        self.book(self.slot - timedelta(hours=1))
+        response = self.book()
+        self.assertRedirects(response, self.day_url)
+        self.assertEqual(Appointment.objects.count(), 1)
+
+    def test_other_days_and_other_doctors_stay_open(self):
+        other_doctor = make_doctor("doc2@x.com", shifts=[(d, time(9), time(12)) for d in range(7)])
+        self.book()
+        self.book(self.slot - timedelta(days=1))
+        self.book(self.slot - timedelta(hours=1), doctor=other_doctor)
+        self.assertEqual(Appointment.objects.count(), 3)
+
+    def test_booked_day_is_not_offered_on_the_doctor_page(self):
+        self.book()
+        context = self.client.get(self.day_url).context
+        booked_day = self.slot.astimezone(self.berlin).date()
+        self.assertNotIn(booked_day, context["slots_by_day"])
+        self.assertTrue(context["has_booking"])
+        self.assertIn(booked_day - timedelta(days=1), context["slots_by_day"])
+
+    def test_the_day_is_the_doctors_local_day(self):
+        # Doctor in UTC works 22:00-23:30 and 00:00-01:00. For the Berlin patient 23:30 UTC and
+        # 00:00 UTC are the same evening, but for the doctor they are two different days.
+        doctor = make_doctor(
+            "night@x.com", shifts=[(d, time(22), time(23, 30)) for d in range(7)] + [(d, time(0), time(1)) for d in range(7)]
+        )
+        late = [s for s in free_slots(doctor) if s.hour == 23][-2]  # not the last day: the next one must be bookable
+        self.book(late, doctor=doctor)
+        self.book(late + timedelta(minutes=60), doctor=doctor)  # 00:00 UTC, the doctor's next day: allowed
+        self.book(late - timedelta(minutes=60), doctor=doctor)  # 22:00 UTC, same doctor day: rejected
+        self.assertEqual(
+            sorted(Appointment.objects.values_list("start", flat=True)), [late, late + timedelta(minutes=60)]
+        )
+
+    def test_rule_is_checked_again_inside_the_transaction(self):
+        Appointment.objects.create(doctor=self.doctor, patient=self.patient, start=self.slot - timedelta(hours=1))
+        # pretend the earlier booking did not exist yet when the page checked, as in two tabs at once
+        with mock.patch("booking.views._days_booked_with", side_effect=[set(), {self.slot.date()}]):
+            self.book()
+        self.assertEqual(Appointment.objects.count(), 1)

@@ -3,7 +3,7 @@
 {% block content %}
 <h1>Doctors</h1>
 {% if doctors %}
-<ul>
+<ul class="plain">
   {% for doctor in doctors %}<li><a href="{% url 'doctor_detail' doctor.pk %}">{{ doctor }}</a></li>{% endfor %}
 </ul>
 {% else %}
