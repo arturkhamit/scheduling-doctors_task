@@ -169,5 +169,31 @@ class Appointment(models.Model):
         """Only appointments that have not started yet can be cancelled."""
         return self.start > timezone.now()
 
+    CHAT_OPEN_AFTER = timedelta(days=7)
+
+    @property
+    def chat_open(self):
+        """Doctor and patient can write from booking until a week after the appointment."""
+        return timezone.now() < self.end + self.CHAT_OPEN_AFTER
+
     def __str__(self):
         return f"{self.patient} with {self.doctor} at {self.start:%Y-%m-%d %H:%M %Z}"
+
+
+class Message(models.Model):
+    """A chat message between the doctor and the patient of one appointment."""
+
+    MAX_LENGTH = 2000
+
+    appointment = models.ForeignKey(Appointment, on_delete=models.CASCADE, related_name="messages")
+    sender = models.ForeignKey(User, on_delete=models.PROTECT, related_name="+")
+    text = models.TextField(max_length=MAX_LENGTH)
+    created_at = models.DateTimeField(auto_now_add=True)
+    read_at = models.DateTimeField(null=True, blank=True)  # when the other side saw it
+
+    class Meta:
+        ordering = ["created_at", "id"]
+        indexes = [models.Index(fields=["appointment", "created_at"])]
+
+    def __str__(self):
+        return f"{self.sender} in chat {self.appointment_id}: {self.text[:40]}"

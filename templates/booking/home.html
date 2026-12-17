@@ -12,12 +12,20 @@
     {% for a in upcoming %}
     <li>
       <time datetime="{{ a.start|date:'c' }}">{{ a.start|date:"D j M Y, H:i" }}–{{ a.end|date:"H:i" }}</time> · {{ a.patient }}
+      · {% include "booking/_chat_link.html" with other=a.patient %}
       {% include "booking/_cancel_form.html" with other=a.patient %}
     </li>
     {% endfor %}
   </ul>
   {% else %}
   <p>No upcoming appointments.</p>
+  {% endif %}
+  {% if recent %}
+  <h2>Recent appointments</h2>
+  <p class="hint">The chat stays open for a week after an appointment.</p>
+  <ul class="plain">
+    {% for a in recent %}<li><time datetime="{{ a.start|date:'c' }}">{{ a.start|date:"D j M Y, H:i" }}</time> · {{ a.patient }} · {% include "booking/_chat_link.html" with other=a.patient %}</li>{% endfor %}
+  </ul>
   {% endif %}
 {% else %}
   <h1>My appointments</h1>
@@ -27,6 +35,7 @@
     {% for a in upcoming %}
     <li>
       <time datetime="{{ a.start|date:'c' }}">{{ a.start|date:"D j M Y, H:i" }}–{{ a.end|date:"H:i" }}</time> · {{ a.doctor }}
+      · {% include "booking/_chat_link.html" with other=a.doctor %}
       {% include "booking/_cancel_form.html" with other=a.doctor %}
     </li>
     {% endfor %}
@@ -37,7 +46,7 @@
   {% if past %}
   <h2>Past appointments</h2>
   <ul class="plain">
-    {% for a in past %}<li><time datetime="{{ a.start|date:'c' }}">{{ a.start|date:"D j M Y, H:i" }}</time> · {{ a.doctor }}</li>{% endfor %}
+    {% for a in past %}<li><time datetime="{{ a.start|date:'c' }}">{{ a.start|date:"D j M Y, H:i" }}</time> · {{ a.doctor }}{% if a.chat_open %} · {% include "booking/_chat_link.html" with other=a.doctor %}{% endif %}</li>{% endfor %}
   </ul>
   {% endif %}
 {% endif %}

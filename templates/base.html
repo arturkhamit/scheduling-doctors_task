@@ -26,6 +26,10 @@
     {% for message in messages %}<p role="{% if message.level_tag == 'error' %}alert{% else %}status{% endif %}">{{ message }}</p>{% endfor %}
     {% block content %}{% endblock %}
   </main>
+  {% if user.is_authenticated %}
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+  <script src="{% static 'booking/notifications.js' %}"></script>
+  {% endif %}
   {% block scripts %}{% endblock %}
 </body>
 </html>

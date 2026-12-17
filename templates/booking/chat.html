@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Chat with {{ other }}{% endblock %}
+{% block content %}
+<h1>Chat with {{ other }}</h1>
+<p>About the appointment on <time datetime="{{ appointment.start|date:'c' }}">{{ appointment.start|date:"l, j F Y, H:i" }}</time>.
+  Times are in your timezone, {{ user.timezone }}. <a href="{% url 'home' %}">Back to my appointments</a></p>
+<div id="chat" data-appointment-id="{{ appointment.pk }}" data-user-id="{{ user.pk }}" data-timezone="{{ user.timezone }}" data-last-id="{{ last_id }}">
+  <ol id="messages" class="chat" role="log" aria-live="polite" aria-label="Messages">
+    {% for m in chat_messages %}<li class="{% if m.sender_id == user.pk %}mine{% else %}theirs{% endif %}"><div class="meta">{{ m.sender }} · <time datetime="{{ m.created_at|date:'c' }}">{{ m.created_at|date:"j M, H:i" }}</time></div><p>{{ m.text }}</p></li>{% endfor %}
+  </ol>
+  {% if not chat_messages %}<p class="hint" id="chat-empty">No messages yet.</p>{% endif %}
+  {% if appointment.chat_open %}
+  <form method="post" id="chat-form">
+    {% csrf_token %}
+    <label for="chat-text">Message</label>
+    <textarea id="chat-text" name="text" rows="3" maxlength="{{ max_length }}" required aria-describedby="chat-hint"></textarea>
+    <p id="chat-hint" class="hint">Ctrl+Enter sends the message.</p>
+    <p><button type="submit">Send</button></p>
+  </form>
+  <p id="chat-status" role="status" class="hint"></p>
+  {% else %}
+  <p>This chat is closed: it stays open until a week after the appointment.</p>
+  {% endif %}
+</div>
+{% endblock %}
+{% block scripts %}{% if appointment.chat_open %}<script src="{% static 'booking/chat.js' %}"></script>{% endif %}{% endblock %}

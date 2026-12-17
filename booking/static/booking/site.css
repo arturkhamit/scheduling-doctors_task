@@ -35,6 +35,7 @@ form > div > label { display: block; font-weight: 500; }
 .errorlist { color: #b00020; padding-left: 1.2rem; }
 [role=alert] { border-left: 4px solid #b00020; background: #fdecee; padding: 0.5rem 1rem; }
 [role=status] { border-left: 4px solid #0b5cad; background: #e8f1fb; padding: 0.5rem 1rem; }
+[role=status]:empty { padding: 0; border: 0; background: none; } /* stays in the page so screen readers hear the first update */
 ul.plain { list-style: none; padding: 0; }
 ul.plain > li { background: #fff; border: 1px solid #dde1e6; border-radius: 6px; padding: 0.6rem 0.8rem; margin-bottom: 0.5rem; }
 
@@ -81,3 +82,17 @@ body:has(table.schedule) :is(nav, main) { max-width: 90rem; } /* the week table 
 @media (min-width: 40rem) and (max-width: 87.99rem) {
   .schedule tr { grid-template-columns: repeat(4, 1fr); } /* one shift per line */
 }
+
+/* Chat */
+ol.chat { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }
+ol.chat li { max-width: min(36rem, 85%); padding: 0.5rem 0.75rem; border-radius: 8px; background: #fff; border: 1px solid #dde1e6; }
+ol.chat li.mine { align-self: flex-end; background: #e8f1fb; border-color: #b9d3ef; }
+ol.chat .meta { font-size: 0.8rem; color: #535c66; overflow-wrap: anywhere; }
+a.chat-link { display: inline-block; padding: 0.6rem 0; }
+ol.chat p { margin: 0.25rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+#chat-form textarea { width: 100%; font: inherit; padding: 0.5rem; border: 1px solid #9aa4ae; border-radius: 6px; }
+
+/* Live notifications */
+.toasts { position: fixed; right: 1rem; bottom: 1rem; left: 1rem; display: flex; flex-direction: column; align-items: flex-end; gap: 0.5rem; pointer-events: none; }
+.toast { pointer-events: auto; max-width: 24rem; display: flex; gap: 0.75rem; align-items: center; background: #1d2329; color: #fff; padding: 0.6rem 0.75rem; border-radius: 8px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25); }
+.toast p { margin: 0; overflow-wrap: anywhere; }

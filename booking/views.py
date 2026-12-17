@@ -10,10 +10,11 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
-from django.db.models import Q
+from django.db.models import Count, Q
 
+from . import chat, notifications
 from .forms import ProfileForm, SignUpForm, WorkingDayForm
-from .models import Appointment, User, WorkingHours
+from .models import Appointment, Message, User, WorkingHours
 from .slots import BOOKING_HORIZON_DAYS, free_slots
 
 
@@ -22,12 +23,16 @@ def home(request):
     if request.user.is_authenticated:
         # an appointment counts as upcoming until it is over
         cutoff = timezone.now() - Appointment.DURATION
+        unread = Count("messages", filter=Q(messages__read_at__isnull=True) & ~Q(messages__sender=request.user))
         if request.user.is_doctor:
-            context["upcoming"] = (
-                request.user.appointments_as_doctor.filter(start__gt=cutoff).select_related("patient")
-            )
+            mine = request.user.appointments_as_doctor.select_related("patient").annotate(unread=unread)
+            context["upcoming"] = mine.filter(start__gt=cutoff)
+            # finished ones whose chat is still open
+            context["recent"] = mine.filter(
+                start__lte=cutoff, start__gt=cutoff - Appointment.CHAT_OPEN_AFTER
+            ).order_by("-start")
         else:
-            mine = request.user.appointments_as_patient.select_related("doctor")
+            mine = request.user.appointments_as_patient.select_related("doctor").annotate(unread=unread)
             context["upcoming"] = mine.filter(start__gt=cutoff)
             context["past"] = mine.filter(start__lte=cutoff).order_by("-start")[:20]
     return render(request, "booking/home.html", context)
@@ -224,7 +229,8 @@ def book(request, pk):
                 if problem := _patient_conflict(request.user, doctor, start):
                     messages.error(request, problem)
                     return _back_to_day(doctor, timezone.localdate(start))
-                Appointment.objects.create(doctor=doctor, patient=request.user, start=start)
+                appointment = Appointment.objects.create(doctor=doctor, patient=request.user, start=start)
+                notifications.booked(appointment)
         except IntegrityError:  # the slot (or the patient) got booked between our check and the insert
             messages.error(request, "This time was just taken. Please pick another one.")
             return _back_to_day(doctor, timezone.localdate(start))
@@ -247,5 +253,37 @@ def cancel_appointment(request, pk):
     other = appointment.patient if request.user == appointment.doctor else appointment.doctor
     when = timezone.localtime(appointment.start)
     appointment.delete()
+    notifications.cancelled(appointment, by=request.user)
     messages.success(request, f"Cancelled the appointment with {other} on {when:%a %d %b %Y, %H:%M}.")
     return redirect("home")
+
+
+@login_required
+def appointment_chat(request, pk):
+    """The chat of one appointment. Works as a plain form; chat.js adds live updates."""
+    appointment = chat.appointment_for(request.user, pk)
+    if appointment is None:
+        raise Http404("No such chat")
+    if request.method == "POST":
+        try:
+            data = chat.post_message(request.user, pk, request.POST.get("text"))
+        except chat.ChatError as exc:
+            messages.error(request, str(exc))
+        else:
+            chat.broadcast(pk, data)
+        return redirect("appointment_chat", pk=pk)
+
+    chat.mark_read(appointment, request.user)
+    history = list(appointment.messages.select_related("sender"))
+    other = appointment.patient if request.user == appointment.doctor else appointment.doctor
+    return render(
+        request,
+        "booking/chat.html",
+        {
+            "appointment": appointment,
+            "other": other,
+            "chat_messages": history,  # not "messages": that name belongs to the messages framework
+            "last_id": history[-1].id if history else 0,
+            "max_length": Message.MAX_LENGTH,
+        },
+    )

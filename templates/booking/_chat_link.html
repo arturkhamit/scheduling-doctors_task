@@ -1,0 +1,1 @@
+<a class="chat-link" href="{% url 'appointment_chat' a.pk %}">Chat{% if a.unread %} ({{ a.unread }} new){% endif %}<span class="visually-hidden"> with {{ other }} about {{ a.start|date:"D j M, H:i" }}</span></a>
