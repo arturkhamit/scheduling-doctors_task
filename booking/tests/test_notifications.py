@@ -1,3 +1,4 @@
+from django.core.cache import cache
 import json
 from datetime import time
 from unittest import mock
@@ -20,6 +21,7 @@ class NotificationTests(TransactionTestCase):
     """Notifications are sent after the commit, so these tests commit for real."""
 
     def setUp(self):
+        cache.clear()  # connect-rate counters are keyed by user id, which repeats between tests
         self.doctor = make_doctor(shifts=[(d, time(9), time(12)) for d in range(7)], first_name="Greg", last_name="House")
         self.patient = User.objects.create_user("pat@x.com", PASSWORD, first_name="Max", last_name="Muller")
         self.slot = free_slots(self.doctor)[-1]
@@ -43,7 +45,7 @@ class NotificationTests(TransactionTestCase):
     async def test_doctor_hears_about_a_new_booking_in_own_timezone(self):
         doctor = await self.listen(self.doctor, self.doctor_client)
         await self.book()
-        event = json.loads(await doctor.receive_from())
+        event = json.loads(await doctor.receive_from(timeout=5))
         self.assertEqual(event["type"], "notification")
         self.assertIn("New appointment: Max Muller", event["text"])
         self.assertIn(f"{self.slot:%H:%M}", event["text"])  # the doctor works in UTC
@@ -55,7 +57,7 @@ class NotificationTests(TransactionTestCase):
         doctor = await self.listen(self.doctor, self.doctor_client)
         patient = await self.listen(self.patient, self.patient_client)
         await sync_to_async(self.patient_client.post)(reverse("cancel_appointment", args=[appointment.pk]))
-        self.assertIn("Max Muller cancelled", json.loads(await doctor.receive_from())["text"])
+        self.assertIn("Max Muller cancelled", json.loads(await doctor.receive_from(timeout=5))["text"])
         self.assertTrue(await patient.receive_nothing())  # the one who cancelled gets no notification
         await doctor.disconnect()
         await patient.disconnect()
@@ -65,7 +67,7 @@ class NotificationTests(TransactionTestCase):
         appointment = await Appointment.objects.aget()
         patient = await self.listen(self.patient, self.patient_client)
         await sync_to_async(self.doctor_client.post)(reverse("cancel_appointment", args=[appointment.pk]))
-        self.assertIn("Greg House cancelled", json.loads(await patient.receive_from())["text"])
+        self.assertIn("Greg House cancelled", json.loads(await patient.receive_from(timeout=5))["text"])
         await patient.disconnect()
 
     async def test_other_users_hear_nothing(self):

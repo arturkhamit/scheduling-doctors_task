@@ -81,3 +81,12 @@ def broadcast(appointment_id, data):
 def mark_read(appointment, reader):
     """Mark the other side's messages as read by `reader`."""
     appointment.messages.filter(read_at__isnull=True).exclude(sender=reader).update(read_at=timezone.now())
+
+
+HISTORY = 200  # messages shown when a chat opens or reconnects
+
+
+def latest(appointment, after=0):
+    """The newest HISTORY messages after id `after`, oldest first."""
+    newest = appointment.messages.filter(id__gt=after).select_related("sender").order_by("-created_at", "-id")
+    return list(newest[:HISTORY])[::-1]

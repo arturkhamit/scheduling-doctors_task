@@ -197,3 +197,16 @@ class Message(models.Model):
 
     def __str__(self):
         return f"{self.sender} in chat {self.appointment_id}: {self.text[:40]}"
+
+
+class LoginCode(models.Model):
+    """A one-time sign-in code sent by email. Only a keyed hash of the code is stored."""
+
+    TTL = timedelta(minutes=10)
+    MAX_ATTEMPTS = 5
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="login_codes")
+    code_hash = models.CharField(max_length=128)
+    created_at = models.DateTimeField(auto_now_add=True)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    used_at = models.DateTimeField(null=True, blank=True)  # also set when a newer code replaces it

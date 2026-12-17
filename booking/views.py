@@ -12,8 +12,13 @@ from django.utils import timezone
 from django.views.decorators.http import require_POST
 from django.db.models import Count, Q
 
-from . import chat, notifications
-from .forms import ProfileForm, SignUpForm, WorkingDayForm
+import logging
+
+from django.contrib.auth import views as auth_views
+
+from . import chat, notifications, otp
+from .ratelimit import client_ip, too_many
+from .forms import EmailLoginForm, OTPCodeForm, OTPEmailForm, ProfileForm, SignUpForm, WorkingDayForm
 from .models import Appointment, Message, User, WorkingHours
 from .slots import BOOKING_HORIZON_DAYS, free_slots
 
@@ -38,9 +43,27 @@ def home(request):
     return render(request, "booking/home.html", context)
 
 
+class LoginView(auth_views.LoginView):
+    template_name = "booking/login.html"
+    authentication_form = EmailLoginForm
+    redirect_authenticated_user = True
+
+    def post(self, request, *args, **kwargs):
+        # checked before the password: blocked guesses cost no hashing
+        email = request.POST.get("username", "").strip().lower()[:254]
+        if too_many(f"rl:login:ip:{client_ip(request)}", 30, 15 * 60) or too_many(f"rl:login:email:{email}", 10, 15 * 60):
+            messages.error(request, TOO_MANY)
+            return redirect(request.get_full_path())
+        return super().post(request, *args, **kwargs)
+
+
 def signup(request):
     if request.user.is_authenticated:
         return redirect("home")
+    # also stops guessing the doctor invite code
+    if request.method == "POST" and too_many(f"rl:signup:ip:{client_ip(request)}", 10, 60 * 60):
+        messages.error(request, TOO_MANY)
+        return redirect("signup")
     form = SignUpForm(request.POST or None)
     if form.is_valid():
         user = form.save()
@@ -167,9 +190,12 @@ def _requested_start(request):
     """The slot start the patient picked, as an aware UTC datetime (sent as a Unix timestamp)."""
     raw = request.POST.get("start") if request.method == "POST" else request.GET.get("start")
     try:
-        return datetime.fromtimestamp(int(raw), UTC)
+        start = datetime.fromtimestamp(int(raw), UTC)
     except (TypeError, ValueError, OverflowError, OSError):
         raise Http404("Unknown time slot")
+    if abs(start - timezone.now()) > timedelta(days=366):  # far dates overflow when shown in a local timezone
+        raise Http404("Unknown time slot")
+    return start
 
 
 def _back_to_day(doctor, day):
@@ -197,10 +223,16 @@ def _days_booked_with(patient, doctor):
     return {_doctor_day(doctor, s) for s in starts}
 
 
+MAX_UPCOMING = 5  # one patient cannot take a doctor's whole calendar
+
+
 def _patient_conflict(patient, doctor, start):
     """Why the patient may not take this slot, or None."""
     if _patient_clash(patient, start):
         return "You already have another appointment at that time."
+    if Appointment.objects.filter(patient=patient, start__gte=timezone.now()).count() >= MAX_UPCOMING:
+        # checked again inside the booking transaction, so parallel requests cannot pass it
+        return f"You can have at most {MAX_UPCOMING} upcoming appointments. Cancel one to book another."
     if _doctor_day(doctor, start) in _days_booked_with(patient, doctor):
         return f"You already have an appointment with {doctor} that day. You can book one appointment per doctor per day."
     return None
@@ -274,7 +306,7 @@ def appointment_chat(request, pk):
         return redirect("appointment_chat", pk=pk)
 
     chat.mark_read(appointment, request.user)
-    history = list(appointment.messages.select_related("sender"))
+    history = chat.latest(appointment)
     other = appointment.patient if request.user == appointment.doctor else appointment.doctor
     return render(
         request,
@@ -287,3 +319,82 @@ def appointment_chat(request, pk):
             "max_length": Message.MAX_LENGTH,
         },
     )
+
+
+logger = logging.getLogger(__name__)
+TOO_MANY = "Too many attempts. Please wait a few minutes and try again."
+
+
+def _sending_too_often(request, kind, email):
+    """At most 3 emails per address per 15 minutes and 10 per IP per hour, for each kind of email."""
+    return too_many(f"rl:{kind}:email:{email}", 3, 15 * 60) or too_many(f"rl:{kind}:ip:{client_ip(request)}", 10, 60 * 60)
+
+
+class PasswordResetView(auth_views.PasswordResetView):
+    template_name = "booking/password_reset.html"
+    email_template_name = "booking/password_reset_email.txt"
+    subject_template_name = "booking/password_reset_subject.txt"
+
+    def form_valid(self, form):
+        if _sending_too_often(self.request, "reset", form.cleaned_data["email"].lower()):
+            form.add_error(None, TOO_MANY)
+            return self.form_invalid(form)
+        try:
+            return super().form_valid(form)  # Django answers the same whether or not the account exists
+        except Exception:
+            # logged, but answered like a success: an error shown only for real accounts would reveal them
+            logger.exception("Password reset email failed")
+            return redirect(self.get_success_url())
+
+
+class PasswordResetConfirmView(auth_views.PasswordResetConfirmView):
+    template_name = "booking/password_reset_confirm.html"
+
+    def form_valid(self, form):
+        response = super().form_valid(form)
+        # a new password also cancels sign-in codes sent before it
+        self.user.login_codes.filter(used_at__isnull=True).update(used_at=timezone.now())
+        return response
+
+
+def otp_request(request):
+    """Step 1 of signing in with a code: ask for the email and send the code."""
+    if request.user.is_authenticated:
+        return redirect("home")
+    form = OTPEmailForm(request.POST or None)
+    if form.is_valid():
+        email = form.cleaned_data["email"].lower()
+        if _sending_too_often(request, "otp", email):
+            form.add_error(None, TOO_MANY)
+        else:
+            try:
+                otp.send_code(email)
+            except Exception:  # logged, but answered as usual: an error only for real accounts would reveal them
+                logger.exception("Sign-in code email failed")
+            request.session["otp_email"] = email
+            # the same answer whether or not the account exists
+            messages.info(request, "If an account with this email exists, we have sent it a 6-digit code.")
+            return redirect("otp_verify")
+    return render(request, "booking/otp_request.html", {"form": form})
+
+
+def otp_verify(request):
+    """Step 2: check the code and sign in."""
+    email = request.session.get("otp_email")
+    if request.user.is_authenticated:
+        return redirect("home")
+    if not email:
+        return redirect("otp_request")
+    form = OTPCodeForm(request.POST or None)
+    if form.is_valid():
+        if too_many(f"rl:otp-verify:ip:{client_ip(request)}", 20, 15 * 60) or too_many(
+            f"rl:otp-verify:email:{email}", 10, 60 * 60  # caps guesses per account across many IPs
+        ):
+            form.add_error(None, TOO_MANY)
+        elif user := otp.check_code(email, form.cleaned_data["code"]):
+            request.session.pop("otp_email", None)
+            login(request, user, backend="django.contrib.auth.backends.ModelBackend")  # also rotates the session
+            return redirect("home")
+        else:
+            form.add_error("code", "Wrong or expired code. Check the latest email, or ask for a new code.")
+    return render(request, "booking/otp_verify.html", {"form": form, "email": email})

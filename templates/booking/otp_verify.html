@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}Enter your code{% endblock %}
+{% block content %}
+<h1>Enter your code</h1>
+<p>We sent it to {{ email }} if an account exists for that address. Check the spam folder too.</p>
+<form method="post">
+  {% csrf_token %}
+  {{ form.as_div }}
+  <button type="submit">Log in</button>
+</form>
+<p><a href="{% url 'otp_request' %}">Send a new code</a> · <a href="{% url 'login' %}">Log in with a password</a></p>
+{% endblock %}

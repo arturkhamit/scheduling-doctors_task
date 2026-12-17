@@ -1,3 +1,4 @@
+from django.core.cache import cache
 import json
 from datetime import timedelta
 from unittest import mock
@@ -95,6 +96,7 @@ class ChatSocketTests(TransactionTestCase):
     """The consumer runs its database work in other threads, so these tests commit for real."""
 
     def setUp(self):
+        cache.clear()  # connect-rate counters are keyed by user id, which repeats between tests
         self.appointment = make_appointment()
         self.doctor, self.patient = self.appointment.doctor, self.appointment.patient
 
@@ -153,18 +155,38 @@ class ChatSocketTests(TransactionTestCase):
         self.assertEqual(await Message.objects.acount(), 0)
         await communicator.disconnect()
 
-    async def test_logout_or_deactivation_ends_an_open_chat(self):
-        for end in ("logout", "deactivate"):
+    async def test_logout_deactivation_or_password_change_ends_an_open_chat(self):
+        for end in ("logout", "deactivate", "password"):
             with self.subTest(end=end):
                 communicator = await self.open(self.patient)
                 if end == "logout":
                     await communicator.scope["session"].adelete()
-                else:
+                elif end == "deactivate":
                     await User.objects.filter(pk=self.patient.pk).aupdate(is_active=False)
+                else:
+                    user = await User.objects.aget(pk=self.patient.pk)
+                    user.set_password("A-new-password-456")
+                    await user.asave()
                 await communicator.send_to(text_data=json.dumps({"text": "still here?"}))
                 self.assertEqual(await communicator.receive_output(), {"type": "websocket.close", "code": 4403})
                 await User.objects.filter(pk=self.patient.pk).aupdate(is_active=True)
         self.assertEqual(await Message.objects.acount(), 0)
+
+    async def test_incoming_messages_stop_after_logout(self):
+        patient, doctor = await self.open(self.patient), await self.open(self.doctor)
+        await doctor.scope["session"].adelete()  # the doctor logged out in another tab
+        await patient.send_to(text_data=json.dumps({"text": "private"}))
+        await patient.receive_from()  # the sender's own copy
+        self.assertEqual(await doctor.receive_output(), {"type": "websocket.close", "code": 4403})
+        await patient.disconnect()
+
+    async def test_too_many_connects_are_closed_with_4429(self):
+        from booking.consumers import MAX_CONNECTS_PER_MINUTE
+
+        for _ in range(MAX_CONNECTS_PER_MINUTE):
+            await (await self.open(self.patient)).disconnect()
+        communicator = await self.open(self.patient)
+        self.assertEqual(await communicator.receive_output(), {"type": "websocket.close", "code": 4429})
 
     async def test_garbage_after_is_treated_as_zero(self):
         await Message.objects.acreate(appointment=self.appointment, sender=self.doctor, text="hello")
@@ -184,3 +206,4 @@ class ChatSocketTests(TransactionTestCase):
         self.assertEqual((event["type"], event["text"]), ("message", "saved anyway"))
         self.assertEqual(await Message.objects.acount(), 1)
         await communicator.disconnect()
+

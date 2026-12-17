@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}Log in with a code{% endblock %}
+{% block content %}
+<h1>Log in with a one-time code</h1>
+<p>Enter your email and we will send you a 6-digit code. It works once, for 10 minutes.</p>
+<form method="post">
+  {% csrf_token %}
+  {{ form.as_div }}
+  <button type="submit">Send me a code</button>
+</form>
+<p><a href="{% url 'login' %}">Log in with a password</a></p>
+{% endblock %}

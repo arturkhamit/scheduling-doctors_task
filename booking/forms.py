@@ -135,3 +135,18 @@ class WorkingDayForm(forms.Form):
             raise forms.ValidationError("The second shift must start after the first one ends.")
         cleaned["shifts"] = [dict(zip(SHIFT_FIELDS, shift)) for _, shift in shifts]
         return cleaned
+
+
+class OTPEmailForm(forms.Form):
+    email = forms.EmailField(widget=forms.EmailInput(attrs={"autocomplete": "email", "autofocus": True}))
+
+
+class OTPCodeForm(forms.Form):
+    code = forms.CharField(
+        min_length=6,
+        max_length=6,
+        label="6-digit code",
+        widget=forms.TextInput(
+            attrs={"inputmode": "numeric", "autocomplete": "one-time-code", "pattern": "[0-9]{6}", "autofocus": True}
+        ),
+    )

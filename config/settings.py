@@ -19,6 +19,24 @@ from django.core.exceptions import ImproperlyConfigured
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 
+def _load_env_file(path):
+    """KEY=VALUE lines from a local .env (never committed). Real environment variables win."""
+    if not path.is_file():
+        return
+    for line in path.read_text().splitlines():
+        line = line.strip().removeprefix("export ").strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+            value = value[1:-1]  # one matching pair of quotes only: passwords may contain quotes
+        os.environ.setdefault(key.strip(), value)
+
+
+_load_env_file(BASE_DIR / ".env")
+
+
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/6.1/howto/deployment/checklist/
 
@@ -32,6 +50,9 @@ if not SECRET_KEY:
 # SECURITY WARNING: don't run with debug turned on in production!
 
 ALLOWED_HOSTS = [h.strip() for h in os.environ.get("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1").split(",") if h.strip()]
+if not DEBUG and "*" in ALLOWED_HOSTS:
+    # the WebSocket Origin check and reset-link hosts both rely on a real host list
+    raise ImproperlyConfigured("DJANGO_ALLOWED_HOSTS must list real host names, not '*'.")
 CSRF_TRUSTED_ORIGINS = [o.strip() for o in os.environ.get("DJANGO_CSRF_TRUSTED_ORIGINS", "").split(",") if o.strip()]
 
 if not DEBUG:
@@ -90,12 +111,46 @@ ASGI_APPLICATION = 'config.asgi.application'
 # Chat messages reach the other side's open window through the channel layer.
 REDIS_URL = os.environ.get("REDIS_URL", "").strip()
 if REDIS_URL:
-    CHANNEL_LAYERS = {"default": {"BACKEND": "channels_redis.core.RedisChannelLayer", "CONFIG": {"hosts": [REDIS_URL]}}}
+    CHANNEL_LAYERS = {
+        "default": {
+            "BACKEND": "channels_redis.core.RedisChannelLayer",
+            # timeouts: a stuck Redis must not hang a booking request that sends a notification
+            "CONFIG": {"hosts": [{"address": REDIS_URL, "socket_connect_timeout": 2, "socket_timeout": 5}]},
+        }
+    }
 elif DEBUG:
     # shortcut: in-process layer, live chat works only inside one server process; set REDIS_URL to deploy
     CHANNEL_LAYERS = {"default": {"BACKEND": "channels.layers.InMemoryChannelLayer"}}
 else:
     raise ImproperlyConfigured("Set REDIS_URL: the chat needs Redis when DEBUG is off.")
+
+# Rate limit counters must be shared by all server processes, so they live in Redis too.
+if REDIS_URL:
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.redis.RedisCache",
+            "LOCATION": REDIS_URL,
+            "OPTIONS": {"socket_connect_timeout": 2, "socket_timeout": 2},
+        }
+    }
+
+# Email: password reset links and one-time sign-in codes. Credentials only from the environment.
+EMAIL_HOST_USER = os.environ.get("EMAIL_HOST_USER", "").strip()
+EMAIL_HOST_PASSWORD = os.environ.get("EMAIL_HOST_PASSWORD", "").replace(" ", "")  # Google shows it in groups of 4
+if EMAIL_HOST_USER and EMAIL_HOST_PASSWORD:
+    EMAIL_HOST = os.environ.get("EMAIL_HOST", "smtp.gmail.com")
+    EMAIL_PORT = int(os.environ.get("EMAIL_PORT", "587"))
+    EMAIL_USE_TLS = True
+    EMAIL_TIMEOUT = 10  # a slow mail server must not hang the request
+    DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", EMAIL_HOST_USER)
+elif DEBUG:
+    EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"  # emails are printed in the terminal
+else:
+    raise ImproperlyConfigured("Set EMAIL_HOST_USER and EMAIL_HOST_PASSWORD: sign-in codes and password resets send email.")
+PASSWORD_RESET_TIMEOUT = 60 * 60  # a reset link works for one hour
+
+# Addresses of our own reverse proxy: only behind it is X-Forwarded-For trusted (rate limits per client).
+TRUSTED_PROXIES = frozenset(h.strip() for h in os.environ.get("TRUSTED_PROXIES", "").split(",") if h.strip())
 
 
 # Database
