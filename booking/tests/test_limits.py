@@ -28,6 +28,11 @@ class LoginLimitTests(TestCase):
         self.assertRedirects(self.login(PASSWORD), reverse("login"))
         self.assertNotIn("_auth_user_id", self.client.session)
 
+    def test_look_alike_spellings_share_one_limit(self):
+        for _ in range(10):
+            self.client.post(reverse("login"), {"username": "\uff50at@x.com", "password": "x"})  # fullwidth p
+        self.assertRedirects(self.login(PASSWORD), reverse("login"))
+
     def test_guesses_from_elsewhere_do_not_lock_the_owner_out(self):
         for _ in range(10):
             self.client.post(reverse("login"), {"username": "pat@x.com", "password": "x"}, REMOTE_ADDR="6.6.6.6")

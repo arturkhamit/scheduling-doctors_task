@@ -1,3 +1,4 @@
+import unicodedata
 from functools import wraps
 from django.contrib import messages
 from django.contrib.auth import login
@@ -52,11 +53,13 @@ class LoginView(auth_views.LoginView):
 
     # Only failures count. Per (email, IP) is tight, so a stranger cannot lock the owner out from
     # elsewhere; per email is loose and stops guessing one account from many addresses.
-    LIMITS = (("ip", 30), ("email-ip", 10), ("email", 50))
+    LIMITS = (("ip", 30), ("email-ip", 10), ("email", 20))
     WINDOW = 15 * 60
 
     def _keys(self):
-        email = self.request.POST.get("username", "").strip().lower()[:254]
+        # normalized exactly like the login form does (NFKC, then lower), so look-alike spellings
+        # of one address cannot get a fresh limit each
+        email = unicodedata.normalize("NFKC", self.request.POST.get("username", "")).strip().lower()[:254]
         ip = client_ip(self.request)
         values = {"ip": ip, "email-ip": f"{email}|{ip}", "email": email}
         return [(f"rl:login:{kind}:{values[kind]}", limit) for kind, limit in self.LIMITS]
