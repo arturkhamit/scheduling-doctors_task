@@ -45,17 +45,17 @@ class ChatConsumer(AsyncWebsocketConsumer):
     async def connect(self):
         self.user = self.scope["user"]
         self.appointment_id = self.scope["url_route"]["kwargs"]["pk"]
+        too_often = await database_sync_to_async(connecting_too_often)(self.user)
+        appointment = None if too_often else await database_sync_to_async(chat.appointment_for)(self.user, self.appointment_id)
+        allowed = appointment is not None and appointment.chat_open
+        if allowed:  # join before accepting: nothing sent after "connected" can be missed
+            self.group = chat.group_name(self.appointment_id)
+            await self.channel_layer.group_add(self.group, self.channel_name)
         # accept, then close with our own code: a refused handshake reaches the browser only as 1006
         await self.accept()
-        if await database_sync_to_async(connecting_too_often)(self.user):
-            await self.close(code=CLOSE_TOO_MANY)
+        if not allowed:
+            await self.close(code=CLOSE_TOO_MANY if too_often else CLOSE_NOT_ALLOWED)
             return
-        appointment = await database_sync_to_async(chat.appointment_for)(self.user, self.appointment_id)
-        if appointment is None or not appointment.chat_open:
-            await self.close(code=CLOSE_NOT_ALLOWED)
-            return
-        self.group = chat.group_name(self.appointment_id)
-        await self.channel_layer.group_add(self.group, self.channel_name)
         # messages sent while this window was disconnected; reading them here marks them read once
         missed = await database_sync_to_async(self._missed)(appointment, self._after())
         for data in missed:
@@ -122,15 +122,14 @@ class NotificationConsumer(AsyncWebsocketConsumer):
 
     async def connect(self):
         self.user = self.scope["user"]
+        too_often = await database_sync_to_async(connecting_too_often)(self.user)
+        allowed = self.user.is_authenticated and not too_often
+        if allowed:  # join before accepting: nothing sent after "connected" can be missed
+            self.group = notifications.user_group(self.user.id)
+            await self.channel_layer.group_add(self.group, self.channel_name)
         await self.accept()
-        if not self.user.is_authenticated:
-            await self.close(code=CLOSE_NOT_ALLOWED)
-            return
-        if await database_sync_to_async(connecting_too_often)(self.user):
-            await self.close(code=CLOSE_TOO_MANY)
-            return
-        self.group = notifications.user_group(self.user.id)
-        await self.channel_layer.group_add(self.group, self.channel_name)
+        if not allowed:
+            await self.close(code=CLOSE_TOO_MANY if too_often else CLOSE_NOT_ALLOWED)
 
     async def disconnect(self, code):
         if self.group:

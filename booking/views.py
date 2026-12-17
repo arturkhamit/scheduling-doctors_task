@@ -1,3 +1,4 @@
+from functools import wraps
 from django.contrib import messages
 from django.contrib.auth import login
 from django.contrib.auth.decorators import login_required
@@ -15,9 +16,10 @@ from django.db.models import Count, Q
 import logging
 
 from django.contrib.auth import views as auth_views
+from django.contrib.auth.forms import PasswordResetForm
 
 from . import chat, notifications, otp
-from .ratelimit import client_ip, too_many
+from .ratelimit import client_ip, refund, too_many
 from .forms import EmailLoginForm, OTPCodeForm, OTPEmailForm, ProfileForm, SignUpForm, WorkingDayForm
 from .models import Appointment, Message, User, WorkingHours
 from .slots import BOOKING_HORIZON_DAYS, free_slots
@@ -48,13 +50,45 @@ class LoginView(auth_views.LoginView):
     authentication_form = EmailLoginForm
     redirect_authenticated_user = True
 
+    # Only failures count. Per (email, IP) is tight, so a stranger cannot lock the owner out from
+    # elsewhere; per email is loose and stops guessing one account from many addresses.
+    LIMITS = (("ip", 30), ("email-ip", 10), ("email", 50))
+    WINDOW = 15 * 60
+
+    def _keys(self):
+        email = self.request.POST.get("username", "").strip().lower()[:254]
+        ip = client_ip(self.request)
+        values = {"ip": ip, "email-ip": f"{email}|{ip}", "email": email}
+        return [(f"rl:login:{kind}:{values[kind]}", limit) for kind, limit in self.LIMITS]
+
     def post(self, request, *args, **kwargs):
-        # checked before the password: blocked guesses cost no hashing
-        email = request.POST.get("username", "").strip().lower()[:254]
-        if too_many(f"rl:login:ip:{client_ip(request)}", 30, 15 * 60) or too_many(f"rl:login:email:{email}", 10, 15 * 60):
+        # each attempt is reserved atomically before the password is checked (parallel guesses
+        # cannot slip past), and given back below if the login succeeds
+        if any([too_many(key, limit, self.WINDOW) for key, limit in self._keys()]):  # a list: count all
             messages.error(request, TOO_MANY)
             return redirect(request.get_full_path())
         return super().post(request, *args, **kwargs)
+
+    def form_valid(self, form):
+        for key, _ in self._keys():
+            refund(key)
+        return super().form_valid(form)
+
+
+def limit_posts(name, limit, back):
+    """At most `limit` POSTs a minute per user to a view; above that a message and a redirect."""
+
+    def decorator(view):
+        @wraps(view)
+        def wrapper(request, *args, **kwargs):
+            if request.method == "POST" and too_many(f"rl:{name}:user:{request.user.pk}", limit, 60):
+                messages.error(request, TOO_MANY)
+                return redirect(back)
+            return view(request, *args, **kwargs)
+
+        return wrapper
+
+    return decorator
 
 
 def signup(request):
@@ -93,6 +127,7 @@ def doctor_required(view):
 
 
 @doctor_required
+@limit_posts("schedule", 20, "schedule")
 def schedule(request):
     shifts_by_day = {}
     for shift in request.user.working_hours.all():
@@ -239,6 +274,7 @@ def _patient_conflict(patient, doctor, start):
 
 
 @patient_required
+@limit_posts("book", 10, "home")
 def book(request, pk):
     doctor = _active_doctor(pk)
     start = _requested_start(request)
@@ -273,6 +309,7 @@ def book(request, pk):
 
 @login_required
 @require_POST
+@limit_posts("cancel", 20, "home")
 def cancel_appointment(request, pk):
     appointment = get_object_or_404(
         Appointment.objects.select_related("doctor", "patient"),
@@ -330,7 +367,14 @@ def _sending_too_often(request, kind, email):
     return too_many(f"rl:{kind}:email:{email}", 3, 15 * 60) or too_many(f"rl:{kind}:ip:{client_ip(request)}", 10, 60 * 60)
 
 
+class NoStaffPasswordResetForm(PasswordResetForm):
+    def get_users(self, email):
+        # like sign-in by code: staff reset with `manage.py changepassword`, never through a mailbox
+        return (u for u in super().get_users(email) if not u.is_staff)
+
+
 class PasswordResetView(auth_views.PasswordResetView):
+    form_class = NoStaffPasswordResetForm
     template_name = "booking/password_reset.html"
     email_template_name = "booking/password_reset_email.txt"
     subject_template_name = "booking/password_reset_subject.txt"

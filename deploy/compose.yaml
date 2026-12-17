@@ -1,0 +1,41 @@
+name: scheduling-doctors
+
+services:
+  app:
+    build: ..
+    image: scheduling-doctors:latest
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DJANGO_DB_PATH: /data/db.sqlite3
+      REDIS_URL: redis://redis:6379/0
+    volumes:
+      - data:/data
+    ports:
+      - "127.0.0.1:18040:8000"  # only Caddy on the host reaches it
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks: [app]
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no"]  # channel layer and counters only, nothing to keep
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks: [app]
+
+volumes:
+  data:
+
+networks:
+  app:
+    ipam:
+      # fixed, so the gateway (the address Caddy's connections arrive from) can go in TRUSTED_PROXIES
+      config:
+        - subnet: 172.16.40.0/24
+          gateway: 172.16.40.1

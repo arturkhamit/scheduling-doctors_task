@@ -22,6 +22,16 @@ def client_ip(request):
     return remote
 
 
+def refund(key):
+    """Give back one attempt counted by too_many (e.g. the login succeeded)."""
+    try:
+        cache.decr(key)
+    except ValueError:  # the window already expired
+        pass
+    except Exception:
+        logger.exception("Rate limit cache unavailable")
+
+
 def too_many(key, limit, window):
     """Count one attempt for `key`; True once there were more than `limit` within `window` seconds."""
     try:

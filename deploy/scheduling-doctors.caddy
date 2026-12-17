@@ -1,0 +1,16 @@
+scheduling-doctors.online {
+	encode zstd gzip
+
+	request_body {
+		max_size 1MB
+	}
+
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+
+	# WebSockets (chat, notifications) pass through reverse_proxy as is
+	reverse_proxy 127.0.0.1:18040
+}

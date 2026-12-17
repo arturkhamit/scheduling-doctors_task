@@ -28,6 +28,25 @@ class LoginLimitTests(TestCase):
         self.assertRedirects(self.login(PASSWORD), reverse("login"))
         self.assertNotIn("_auth_user_id", self.client.session)
 
+    def test_guesses_from_elsewhere_do_not_lock_the_owner_out(self):
+        for _ in range(10):
+            self.client.post(reverse("login"), {"username": "pat@x.com", "password": "x"}, REMOTE_ADDR="6.6.6.6")
+        self.assertRedirects(self.login(PASSWORD), reverse("home"))
+
+    def test_successful_logins_are_not_counted(self):
+        for _ in range(12):
+            self.login(PASSWORD)
+            self.client.logout()
+        self.assertRedirects(self.login(PASSWORD), reverse("home"))
+
+    def test_booking_posts_are_limited_per_user(self):
+        self.client.force_login(User.objects.get(email="pat@x.com"))
+        doctor = User.objects.create_user("doc@x.com", PASSWORD, role=User.Role.DOCTOR)
+        for _ in range(10):
+            self.client.post(reverse("book", args=[doctor.pk]), {"start": "0"})
+        response = self.client.post(reverse("book", args=[doctor.pk]), {"start": "0"})
+        self.assertRedirects(response, reverse("home"))
+
     def test_admin_login_goes_through_the_limited_one(self):
         response = self.client.get("/admin/login/?next=/admin/")
         self.assertRedirects(response, reverse("login") + "?next=/admin/", fetch_redirect_response=False)
@@ -60,6 +79,16 @@ class BookingLimitTests(TestCase):
             with self.subTest(start=start):
                 response = self.client.post(reverse("book", args=[doctor.pk]), {"start": start})
                 self.assertEqual(response.status_code, 404)
+
+
+class StaffResetTests(TestCase):
+    def test_staff_get_no_reset_email(self):
+        from django.core import mail
+
+        cache.clear()
+        User.objects.create_user("admin@x.com", PASSWORD, is_staff=True)
+        self.client.post(reverse("password_reset"), {"email": "admin@x.com"})
+        self.assertEqual(len(mail.outbox), 0)
 
 
 class StaffOTPTests(TestCase):

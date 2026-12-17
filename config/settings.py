@@ -79,6 +79,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
+    'whitenoise.middleware.WhiteNoiseMiddleware',  # static files straight from the app server
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
@@ -159,7 +160,7 @@ TRUSTED_PROXIES = frozenset(h.strip() for h in os.environ.get("TRUSTED_PROXIES",
 DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': BASE_DIR / 'db.sqlite3',
+        'NAME': os.environ.get("DJANGO_DB_PATH") or BASE_DIR / 'db.sqlite3',  # a volume path in Docker
         # Writers take the lock at BEGIN, so the booking checks and insert run one at a time.
         'OPTIONS': {'transaction_mode': 'IMMEDIATE'},
     }
@@ -202,6 +203,11 @@ USE_TZ = True
 
 STATIC_URL = 'static/'
 STATIC_ROOT = BASE_DIR / 'staticfiles'
+if not DEBUG:  # hashed, compressed, cached forever; needs collectstatic, which the Docker build runs
+    STORAGES = {
+        "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+        "staticfiles": {"BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage"},
+    }
 
 
 # Email: the app sends no email yet, so no MAILERS are configured.
@@ -213,3 +219,4 @@ LOGOUT_REDIRECT_URL = "home"
 
 # Doctors can sign up only with this code; empty means doctor sign-up is closed.
 DOCTOR_INVITE_CODE = os.environ.get("DOCTOR_INVITE_CODE") or ("doctor-dev" if DEBUG else "")
+TEST_RUNNER = "booking.tests.runner.Runner"
