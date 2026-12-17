@@ -9,7 +9,12 @@
   <p>Times are in your timezone, {{ user.timezone }}. <a href="{% url 'schedule' %}">Edit my schedule</a></p>
   {% if upcoming %}
   <ul class="plain">
-    {% for a in upcoming %}<li><time datetime="{{ a.start|date:'c' }}">{{ a.start|date:"D j M Y, H:i" }}–{{ a.end|date:"H:i" }}</time> · {{ a.patient }}</li>{% endfor %}
+    {% for a in upcoming %}
+    <li>
+      <time datetime="{{ a.start|date:'c' }}">{{ a.start|date:"D j M Y, H:i" }}–{{ a.end|date:"H:i" }}</time> · {{ a.patient }}
+      {% include "booking/_cancel_form.html" with other=a.patient %}
+    </li>
+    {% endfor %}
   </ul>
   {% else %}
   <p>No upcoming appointments.</p>
@@ -19,7 +24,12 @@
   <p>Times are in your timezone, {{ user.timezone }}. <a href="{% url 'doctor_list' %}">Book an appointment</a></p>
   {% if upcoming %}
   <ul class="plain">
-    {% for a in upcoming %}<li><time datetime="{{ a.start|date:'c' }}">{{ a.start|date:"D j M Y, H:i" }}–{{ a.end|date:"H:i" }}</time> · {{ a.doctor }}</li>{% endfor %}
+    {% for a in upcoming %}
+    <li>
+      <time datetime="{{ a.start|date:'c' }}">{{ a.start|date:"D j M Y, H:i" }}–{{ a.end|date:"H:i" }}</time> · {{ a.doctor }}
+      {% include "booking/_cancel_form.html" with other=a.doctor %}
+    </li>
+    {% endfor %}
   </ul>
   {% else %}
   <p>You have no upcoming appointments.</p>

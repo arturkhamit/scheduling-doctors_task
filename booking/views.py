@@ -9,6 +9,8 @@ from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
+from django.views.decorators.http import require_POST
+from django.db.models import Q
 
 from .forms import ProfileForm, SignUpForm, WorkingDayForm
 from .models import Appointment, User, WorkingHours
@@ -229,3 +231,21 @@ def book(request, pk):
         messages.success(request, f"Booked with {doctor} on {timezone.localtime(start):%a %d %b %Y, %H:%M}.")
         return redirect("home")
     return render(request, "booking/book_confirm.html", {"doctor": doctor, "start": start})
+
+
+@login_required
+@require_POST
+def cancel_appointment(request, pk):
+    appointment = get_object_or_404(
+        Appointment.objects.select_related("doctor", "patient"),
+        Q(patient=request.user) | Q(doctor=request.user),
+        pk=pk,
+    )
+    if not appointment.can_cancel:
+        messages.error(request, "This appointment has already started and cannot be cancelled.")
+        return redirect("home")
+    other = appointment.patient if request.user == appointment.doctor else appointment.doctor
+    when = timezone.localtime(appointment.start)
+    appointment.delete()
+    messages.success(request, f"Cancelled the appointment with {other} on {when:%a %d %b %Y, %H:%M}.")
+    return redirect("home")

@@ -4,6 +4,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 from django.contrib.auth.models import AbstractUser, BaseUserManager
 from django.core.exceptions import ValidationError
 from django.db import models
+from django.utils import timezone
 
 # 'Factory' and 'localtime' are not real places; 'localtime' even depends on the server.
 TIMEZONES = frozenset(available_timezones() - {"Factory", "localtime"})
@@ -162,6 +163,11 @@ class Appointment(models.Model):
     @property
     def end(self):
         return self.start + self.DURATION
+
+    @property
+    def can_cancel(self):
+        """Only appointments that have not started yet can be cancelled."""
+        return self.start > timezone.now()
 
     def __str__(self):
         return f"{self.patient} with {self.doctor} at {self.start:%Y-%m-%d %H:%M %Z}"

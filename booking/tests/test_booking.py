@@ -4,6 +4,7 @@ from zoneinfo import ZoneInfo
 
 from django.test import TestCase
 from django.urls import reverse
+from django.utils import timezone
 
 from booking.models import Appointment, User, WorkingHours
 from booking.slots import free_slots
@@ -305,3 +306,52 @@ class OnePerDoctorPerDayTests(BookingBase):
         with mock.patch("booking.views._days_booked_with", side_effect=[set(), {self.slot.date()}]):
             self.book()
         self.assertEqual(Appointment.objects.count(), 1)
+
+
+class CancelTests(BookingBase):
+    def setUp(self):
+        super().setUp()
+        self.book()
+        self.appointment = Appointment.objects.get()
+        self.url = reverse("cancel_appointment", args=[self.appointment.pk])
+
+    def test_patient_cancels_and_the_slot_is_free_again(self):
+        self.assertRedirects(self.client.post(self.url), reverse("home"))
+        self.assertFalse(Appointment.objects.exists())
+        self.assertIn(self.slot, free_slots(self.doctor))
+
+    def test_doctor_cancels_own_appointment(self):
+        self.client.force_login(self.doctor)
+        self.assertRedirects(self.client.post(self.url), reverse("home"))
+        self.assertFalse(Appointment.objects.exists())
+
+    def test_strangers_get_404(self):
+        for user in (User.objects.create_user("x@x.com", PASSWORD), make_doctor("doc2@x.com")):
+            with self.subTest(user=user):
+                self.client.force_login(user)
+                self.assertEqual(self.client.post(self.url).status_code, 404)
+        self.assertTrue(Appointment.objects.exists())
+
+    def test_started_appointment_cannot_be_cancelled(self):
+        Appointment.objects.filter(pk=self.appointment.pk).update(start=timezone.now() - timedelta(minutes=10))
+        self.client.post(self.url)
+        self.assertTrue(Appointment.objects.exists())
+
+    def test_get_is_not_allowed_and_anonymous_goes_to_login(self):
+        self.assertEqual(self.client.get(self.url).status_code, 405)
+        self.assertTrue(Appointment.objects.exists())
+        self.client.logout()
+        self.assertRedirects(self.client.post(self.url), f"{reverse('login')}?next={self.url}")
+
+    def test_same_day_can_be_booked_again_after_cancelling(self):
+        self.client.post(self.url)
+        self.book(self.slot - timedelta(hours=1))  # the one-per-doctor-per-day rule no longer blocks
+        self.assertEqual(Appointment.objects.count(), 1)
+
+    def test_button_is_shown_for_upcoming_only(self):
+        response = self.client.get(reverse("home"))
+        self.assertContains(response, self.url)
+        Appointment.objects.filter(pk=self.appointment.pk).update(start=timezone.now() - timedelta(minutes=10))
+        self.assertNotContains(self.client.get(reverse("home")), self.url)  # in progress: no button
+        self.client.force_login(self.doctor)
+        self.assertNotContains(self.client.get(reverse("home")), self.url)
